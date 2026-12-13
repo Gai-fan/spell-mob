@@ -1,0 +1,35 @@
+{
+  "_comment": "测试学习：带标签后它会记录你放过的法术，你死在它手里后再回来，它会随机学一个并当成自己的法术。",
+  "variants": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_adaptive"
+        ]
+      },
+      "adaptive": true,
+      "bossBar": true,
+      "disableAttackGoals": true,
+      "goals": [
+        {
+          "spell": "irons_spellbooks:sonic_boom",
+          "level": 2,
+          "cooldown": 100,
+          "priority": 1,
+          "range": 20,
+          "target": "ATTACK_TARGET",
+          "castTime": 30
+        },
+        {
+          "spell": "irons_spellbooks:fire_breath",
+          "level": 2,
+          "cooldown": 200,
+          "priority": 2,
+          "range": 12,
+          "target": "ATTACK_TARGET",
+          "castTime": 60
+        }
+      ]
+    }
+  ]
+}

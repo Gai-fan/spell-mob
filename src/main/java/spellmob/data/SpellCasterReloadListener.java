@@ -4,7 +4,9 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
@@ -13,10 +15,12 @@ import spellmob.goal.CastGoalSync;
 import spellmob.util.Logs;
 
 /**
- * Loads {@code data/<namespace>/spell_casters/<entity type>.json}.
+ * Loads {@code data/<namespace>/spell_casters/<file>.json}.
  *
- * <p>The file path is the entity type id, so {@code data/minecraft/spell_casters/zombie.json}
- * configures {@code minecraft:zombie}.</p>
+ * <p>By default the file path is the entity type id, so
+ * {@code data/minecraft/spell_casters/zombie.json} configures {@code minecraft:zombie}. A file may
+ * declare {@code "entity": "..."} or {@code "entities": [...]} instead, in which case the file name
+ * is only a label and the rules are registered for every declared id.</p>
  */
 public final class SpellCasterReloadListener extends SimpleJsonResourceReloadListener {
 
@@ -42,9 +46,23 @@ public final class SpellCasterReloadListener extends SimpleJsonResourceReloadLis
                 return;
             }
             try {
-                SpellCasterRules rules = SpellCasterRules.parse(element.getAsJsonObject(), id.toString());
-                if (rules != null) {
-                    parsed.put(id, rules);
+                JsonObject json = element.getAsJsonObject();
+                List<ResourceLocation> declared = SpellCasterRules.declaredEntities(json, id.toString());
+                List<ResourceLocation> targets = declared.isEmpty() ? List.of(id) : declared;
+                SpellCasterRules rules = SpellCasterRules.parse(json, id.toString());
+                if (rules == null) {
+                    return;
+                }
+                for (ResourceLocation target : targets) {
+                    if (!BuiltInRegistries.ENTITY_TYPE.containsKey(target)) {
+                        Logs.warn("{}: unknown entity type '{}', skipping it", id, target);
+                        continue;
+                    }
+                    SpellCasterRules previous = parsed.put(target, rules);
+                    if (previous != null) {
+                        Logs.warn("{}: {} was already defined by {}, the later file wins",
+                                id, target, previous.source());
+                    }
                 }
             } catch (RuntimeException exception) {
                 Logs.warn("Dropping spell caster {}: {}", id, exception.getMessage());

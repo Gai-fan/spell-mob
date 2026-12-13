@@ -1,0 +1,88 @@
+{
+  "_comment": "测试阶段演出：血量降到一半时进二阶段，播标题/震屏/冲击波/击退/召唤并换红色血条。",
+  "variants": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_phase"
+        ],
+        "healthBelow": 0.5
+      },
+      "override": true,
+      "sticky": true,
+      "bossBar": true,
+      "onPhase": {
+        "title": "霜牙进入暴怒",
+        "subtitle": "所有退路都被封死了",
+        "sound": "minecraft:entity.wither.spawn",
+        "shake": {
+          "duration": 15,
+          "radius": 16
+        },
+        "burst": {
+          "radius": 6,
+          "color": "auto"
+        },
+        "knockback": 5,
+        "invulnerableTicks": 40,
+        "freezeTicks": 40,
+        "summon": {
+          "entity": "minecraft:husk",
+          "count": 2,
+          "radius": 3,
+          "tags": [
+            "spellmob_test_phase"
+          ]
+        },
+        "bossBarColor": "red",
+        "bossBarName": "霜牙（第二阶段）",
+        "phaseTicks": 40,
+        "replay": false
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:chain_lightning",
+          "level": 2,
+          "cooldown": 100,
+          "priority": 1,
+          "range": 20,
+          "target": "ATTACK_TARGET"
+        },
+        {
+          "spell": "irons_spellbooks:fang_strike",
+          "level": 2,
+          "cooldown": 80,
+          "priority": 2,
+          "range": 12,
+          "target": "ATTACK_TARGET"
+        }
+      ]
+    },
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_phase"
+        ]
+      },
+      "bossBar": false,
+      "goals": [
+        {
+          "spell": "irons_spellbooks:firebolt",
+          "level": 2,
+          "cooldown": 60,
+          "priority": 1,
+          "range": 16,
+          "target": "ATTACK_TARGET"
+        },
+        {
+          "spell": "irons_spellbooks:icicle",
+          "level": 2,
+          "cooldown": 80,
+          "priority": 2,
+          "range": 16,
+          "target": "ATTACK_TARGET"
+        }
+      ]
+    }
+  ]
+}

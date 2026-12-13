@@ -1,0 +1,50 @@
+{
+  "_comment": "测试世界与自身条件：夜晚才放凋灵之首，泡在水里才放冰锥。",
+  "variants": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_world"
+        ]
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:firebolt",
+          "level": 2,
+          "cooldown": 60,
+          "priority": 1,
+          "range": 16,
+          "target": "ATTACK_TARGET"
+        },
+        {
+          "spell": "irons_spellbooks:wither_skull",
+          "level": 2,
+          "cooldown": 120,
+          "priority": 2,
+          "range": 20,
+          "target": "ATTACK_TARGET",
+          "conditions": {
+            "world": {
+              "timeOfDay": [
+                "night"
+              ]
+            }
+          }
+        },
+        {
+          "spell": "irons_spellbooks:icicle",
+          "level": 2,
+          "cooldown": 80,
+          "priority": 3,
+          "range": 16,
+          "target": "ATTACK_TARGET",
+          "conditions": {
+            "self": {
+              "inWater": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

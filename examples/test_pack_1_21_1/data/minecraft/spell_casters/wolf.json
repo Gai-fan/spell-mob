@@ -1,0 +1,37 @@
+{
+  "_comment": "Bryan：未驯服也会尖牙；驯服后带 learner，可以喂卷轴学法术。",
+  "variants": [
+    {
+      "select": {
+        "name": "Bryan",
+        "tamed": true
+      },
+      "learner": true,
+      "goals": [
+        {
+          "spell": "irons_spellbooks:fang_strike",
+          "level": 2,
+          "cooldown": 80,
+          "priority": 1,
+          "range": 12,
+          "target": "ATTACK_TARGET"
+        }
+      ]
+    },
+    {
+      "select": {
+        "name": "Bryan"
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:fang_strike",
+          "level": 2,
+          "cooldown": 80,
+          "priority": 1,
+          "range": 12,
+          "target": "ATTACK_TARGET"
+        }
+      ]
+    }
+  ]
+}

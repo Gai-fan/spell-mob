@@ -1,0 +1,45 @@
+{
+  "_comment": "测试掉落：带标签的掠夺者死亡时掉落绿宝石与少量铁锭。",
+  "dropRules": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_drops"
+        ]
+      },
+      "chance": 1.0,
+      "drops": [
+        {
+          "item": "minecraft:emerald",
+          "min": 2,
+          "max": 5,
+          "looting": true
+        },
+        {
+          "item": "minecraft:iron_ingot",
+          "count": 1,
+          "chance": 0.5
+        }
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_drops"
+        ]
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:magic_missile",
+          "level": 2,
+          "cooldown": 60,
+          "priority": 1,
+          "range": 20,
+          "target": "ATTACK_TARGET"
+        }
+      ]
+    }
+  ]
+}

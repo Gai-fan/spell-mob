@@ -1,6 +1,7 @@
 package spellmob.data;
 
 import net.minecraft.world.entity.Entity;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Gates that look at the caster itself, independent of the world and the target.
@@ -35,5 +36,27 @@ public record SelfConditions(Boolean onFire, Boolean inWater, Boolean inLava, Bo
             return false;
         }
         return frozen == null || (caster.getTicksFrozen() > 0) == frozen;
+    }
+
+    /**
+     * Explains the first flag that does not match.
+     *
+     * @param caster the mob that wants to cast
+     * @return a short reason, or null when every flag passes
+     */
+    public @Nullable String explain(Entity caster) {
+        if (onFire != null && caster.isOnFire() != onFire) {
+            return "self.onFire must be " + onFire;
+        }
+        if (inWater != null && caster.isInWater() != inWater) {
+            return "self.inWater must be " + inWater;
+        }
+        if (inLava != null && caster.isInLava() != inLava) {
+            return "self.inLava must be " + inLava;
+        }
+        if (frozen != null && (caster.getTicksFrozen() > 0) != frozen) {
+            return "self.frozen must be " + frozen;
+        }
+        return null;
     }
 }

@@ -77,6 +77,12 @@ public final class SpellMobConfig {
     private static final ModConfigSpec.DoubleValue BOSS_ESCAPE_RADIUS;
     private static final ModConfigSpec.IntValue BOSS_ESCAPE_GRACE;
     private static final ModConfigSpec.BooleanValue BOSS_ALLOW_WEATHER;
+    private static final ModConfigSpec.ConfigValue<String> PLAYER_CIRCLE;
+    private static final ModConfigSpec.ConfigValue<String> PLAYER_CIRCLE_TAG;
+    private static final ModConfigSpec.DoubleValue PLAYER_CIRCLE_RADIUS;
+    private static final ModConfigSpec.IntValue PLAYER_CIRCLE_POINTS;
+    private static final ModConfigSpec.ConfigValue<String> PLAYER_CIRCLE_LEVEL;
+    private static final ModConfigSpec.IntValue PLAYER_LEVEL_MIN_TICKS;
 
     public static final ModConfigSpec SPEC;
 
@@ -200,11 +206,15 @@ public final class SpellMobConfig {
         PETS_CAST_PRIORITY = builder.comment("Goal priority of a learned spell on a pet (lower runs first).",
                         "（宠物施法的 Goal 优先级，越小越先执行；默认 4 让它先近战再放法术）")
                 .defineInRange("castPriority", 4, 0, 9);
+        // A plain string on purpose: NeoForge hands a null to the validator while it
+        // fills in keys that an existing config file does not have yet, and the
+        // Collection#contains validator of defineInList throws a NullPointerException
+        // on an immutable list. Anything that is not "priority" is treated as "smart".
         PETS_SPELL_SELECTION = builder.comment(
                         "How a pet picks which learned spell to cast: \"smart\" considers distance and the target,",
                         "\"priority\" always uses the first ready spell in learnedPriority order.",
                         "（宠物如何挑选要放的法术：smart 会看距离和目标，priority 则按 learnedPriority 顺序取第一个可用的）")
-                .defineInList("spellSelection", "smart", List.of("smart", "priority"));
+                .define("spellSelection", "smart");
         PETS_CAST_RANGE = builder.comment("How far a pet may cast, in blocks.",
                         "（宠物施法距离，单位方块）")
                 .defineInRange("castRange", 16.0D, 4.0D, 48.0D);
@@ -315,6 +325,27 @@ public final class SpellMobConfig {
                         "Turn this off to keep the plain mob name, for example when the bar is only a health display.",
                         "（施法时在血条名字后面显示“正在施放 xxx”；关掉后只显示生物名字）")
                 .define("bossBarCastName", true);
+        PLAYER_CIRCLE = builder.comment(
+                        "Draw the casting circle under players too: off, all or tag.",
+                        "'tag' only draws it for players carrying 'playerCircleTag'; players can never be interrupted, so the circle is purely informational.",
+                        "（是否也给玩家画施法法阵：off / all / tag；tag 只画给带 playerCircleTag 的玩家。玩家不会被法术打断，这里只是提示）")
+                .define("playerCircle", "off");
+        PLAYER_CIRCLE_TAG = builder.comment("Scoreboard tag that marks players for 'playerCircle = tag'.",
+                        "（playerCircle = tag 时，标记哪些玩家显示法阵）")
+                .define("playerCircleTag", "spellmob_aura");
+        PLAYER_CIRCLE_RADIUS = builder.comment("Player circle radius in blocks, before ringScale.",
+                        "（玩家法阵半径，单位格，之后还会乘 ringScale）")
+                .defineInRange("playerCircleRadius", 0.75D, 0.4D, 1.5D);
+        PLAYER_CIRCLE_POINTS = builder.comment("Particles per player circle; 0 disables the circle (0 - 24).",
+                        "Lower than the mob default because it is drawn for every casting player every 2 ticks.",
+                        "（玩家法阵每圈的点数，0 表示不画，范围 0 - 24；比怪物默认值低，因为每个施法玩家每 2 tick 都要画一圈）")
+                .defineInRange("playerCirclePoints", 16, 0, 24);
+        PLAYER_CIRCLE_LEVEL = builder.comment("Spell level above the caster's head: roman, arabic or off.",
+                        "（施法者头顶的法术等级：roman 罗马数字 / arabic 阿拉伯数字 / off 关闭）")
+                .define("playerCircleLevel", "roman");
+        PLAYER_LEVEL_MIN_TICKS = builder.comment("Keep the level label visible for at least this many ticks after the cast starts.",
+                        "（法术等级标签至少显示多少 tick）")
+                .defineInRange("playerLevelMinTicks", 10, 0, 200);
         builder.pop();
 
         builder.comment("Species wide rules kept in this file instead of a data pack.",
@@ -524,7 +555,8 @@ public final class SpellMobConfig {
      * @return true when {@code pets.spellSelection} is {@code smart}
      */
     public static boolean petSmartSelection() {
-        return !ready() || "smart".equalsIgnoreCase(PETS_SPELL_SELECTION.get());
+        // Tolerant on purpose: unknown or blank values fall back to smart instead of failing.
+        return !ready() || !"priority".equalsIgnoreCase(PETS_SPELL_SELECTION.get() == null ? "" : PETS_SPELL_SELECTION.get().trim());
     }
 
     public static boolean bossResetOnEscape() {
@@ -650,6 +682,52 @@ public final class SpellMobConfig {
     /** @return whether the boss bar name shows the spell the mob is currently casting */
     public static boolean bossBarCastName() {
         return !ready() || BOSS_BAR_CAST_NAME.get();
+    }
+
+    /** @return the player circle mode, {@code "off"}/{@code "all"}/{@code "tag"} normalized to lower case */
+    public static String playerCircleMode() {
+        if (!ready()) {
+            return "off";
+        }
+        String raw = PLAYER_CIRCLE.get();
+        String mode = raw == null ? "off" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return switch (mode) {
+            case "all", "tag" -> mode;
+            default -> "off";
+        };
+    }
+
+    /** @return the scoreboard tag that opts a player into {@code playerCircle = tag} */
+    public static String playerCircleTag() {
+        return ready() ? PLAYER_CIRCLE_TAG.get() : "spellmob_aura";
+    }
+
+    /** @return the player circle radius in blocks before {@code ringScale} is applied */
+    public static double playerCircleRadius() {
+        return ready() ? PLAYER_CIRCLE_RADIUS.get() : 0.75D;
+    }
+
+    /** @return particles per player circle, 0 disables it */
+    public static int playerCirclePoints() {
+        return ready() ? PLAYER_CIRCLE_POINTS.get() : 16;
+    }
+
+    /** @return {@code "roman"}, {@code "arabic"} or {@code "off"} for the level label */
+    public static String playerLevelStyle() {
+        if (!ready()) {
+            return "roman";
+        }
+        String raw = PLAYER_CIRCLE_LEVEL.get();
+        String style = raw == null ? "roman" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return switch (style) {
+            case "arabic", "off" -> style;
+            default -> "roman";
+        };
+    }
+
+    /** @return minimum ticks the level label stays visible */
+    public static int playerLevelMinTicks() {
+        return ready() ? PLAYER_LEVEL_MIN_TICKS.get() : 10;
     }
 
     /**

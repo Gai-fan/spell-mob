@@ -3,6 +3,7 @@ package spellmob.data;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Extra gates a cast has to pass before it may start.
@@ -61,5 +62,40 @@ public record CastConditions(double healthBelow, double healthAbove, double minT
             return distance >= minTargetDistance && distance <= maxTargetDistance;
         }
         return true;
+    }
+
+    /**
+     * Explains the first gate that would reject the cast, used by {@code /spellmob why}.
+     *
+     * @param caster the mob that wants to cast
+     * @param target the resolved target, may be null
+     * @return a short reason, or null when every gate passes
+     */
+    public @Nullable String explain(Mob caster, @Nullable LivingEntity target) {
+        float maxHealth = caster.getMaxHealth();
+        float fraction = maxHealth <= 0.0F ? 0.0F : caster.getHealth() / maxHealth;
+        if (fraction > healthBelow) {
+            return String.format(java.util.Locale.ROOT, "health %.2f is above healthBelow %.2f", fraction, healthBelow);
+        }
+        if (fraction < healthAbove) {
+            return String.format(java.util.Locale.ROOT, "health %.2f is below healthAbove %.2f", fraction, healthAbove);
+        }
+        String selfFailure = self.explain(caster);
+        if (selfFailure != null) {
+            return selfFailure;
+        }
+        if (caster.level() instanceof ServerLevel level && !world.test(level)) {
+            return "world conditions not met";
+        }
+        if (target != null) {
+            double distance = Math.sqrt(caster.distanceToSqr(target));
+            if (distance < minTargetDistance) {
+                return String.format(java.util.Locale.ROOT, "target is %.1f blocks away, closer than %.1f", distance, minTargetDistance);
+            }
+            if (distance > maxTargetDistance) {
+                return String.format(java.util.Locale.ROOT, "target is %.1f blocks away, farther than %.1f", distance, maxTargetDistance);
+            }
+        }
+        return null;
     }
 }

@@ -625,6 +625,16 @@ public final class SpellCaster implements ISpellCaster {
         return active != null;
     }
 
+    /** @return true while a {@code onPhase} show is playing and normal casting is paused */
+    public boolean isPhaseActive() {
+        return this.phaseActive;
+    }
+
+    /** @return ticks left on the failed-cast back-off, 0 when there is none */
+    public int retryTicksRemaining() {
+        return Math.max(0, this.retryAtTick - this.mob.tickCount);
+    }
+
     @Override
     public boolean isCasting(SpellCastDefinition definition) {
         return active != null && active.definition.equals(definition);
@@ -745,7 +755,7 @@ public final class SpellCaster implements ISpellCaster {
                     : SpellMobConfig.learnedSpellCooldown(spell.getSpellCooldown());
             definitions.add(new SpellCastDefinition(spellId, Math.max(1, entry.getValue()),
                     cooldown, priority, range,
-                    TargetSpec.attackTarget(), -1, 10, CastConditions.NONE, false, null, 1.0D, true,
+                    TargetSpec.attackTarget(), -1, 10, CastConditions.NONE, false, null, 1.0D, true, null,
                     "learned/" + spellId));
         }
         return definitions;

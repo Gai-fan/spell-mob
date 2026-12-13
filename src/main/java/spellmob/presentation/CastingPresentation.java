@@ -214,6 +214,49 @@ public final class CastingPresentation {
         }
     }
 
+    /**
+     * Draws one dust ring around an arbitrary point. Shared by mobs and players.
+     *
+     * @param level  the server level
+     * @param centre ring centre
+     * @param radius ring radius in blocks
+     * @param colour dust colour
+     * @param points number of dust points
+     */
+    public static void emitRingAt(ServerLevel level, Vec3 centre, double radius, Vector3f colour, int points) {
+        if (level == null || centre == null || points <= 0) {
+            return;
+        }
+        DustParticleOptions dust = new DustParticleOptions(new Vector3f(colour), 1.2F);
+        for (int index = 0; index < points; index++) {
+            double angle = Math.PI * 2.0D * index / points;
+            send(level, dust, centre.x + Math.cos(angle) * radius, centre.y + 0.06D,
+                    centre.z + Math.sin(angle) * radius);
+        }
+    }
+
+    /**
+     * Draws a short outward burst, used when a player finishes a cast.
+     *
+     * @param level  the server level
+     * @param centre burst centre
+     * @param colour dust colour
+     * @param radius burst radius in blocks
+     */
+    public static void emitBurstAt(ServerLevel level, Vec3 centre, Vector3f colour, double radius) {
+        if (level == null || centre == null) {
+            return;
+        }
+        DustParticleOptions dust = new DustParticleOptions(new Vector3f(colour), 1.6F);
+        int points = 24;
+        for (int index = 0; index < points; index++) {
+            double angle = Math.PI * 2.0D * index / points;
+            double distance = radius * (0.85D + level.getRandom().nextDouble() * 0.3D);
+            send(level, dust, centre.x + Math.cos(angle) * distance, centre.y + 0.1D,
+                    centre.z + Math.sin(angle) * distance);
+        }
+    }
+
     private static void emitAura(ServerLevel level, Mob mob) {
         double x = mob.getX();
         double y = mob.getY() + mob.getBbHeight() * 0.75D;
@@ -374,7 +417,6 @@ public final class CastingPresentation {
         return new Vector3f(((value >> 16) & 0xFF) / 255.0F, ((value >> 8) & 0xFF) / 255.0F, (value & 0xFF) / 255.0F);
     }
 
-    /** Public accessor so other effects (the scroll ritual) draw the same school colour. */
     public static Vector3f schoolColour(AbstractSpell spell) {
         return colorOf(spell);
     }

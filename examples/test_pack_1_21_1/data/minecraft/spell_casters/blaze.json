@@ -1,0 +1,32 @@
+{
+  "_comment": "测试引导：引导法术每 10 tick 重放一次，能看到持续粒子与音效，结束时才进冷却。",
+  "variants": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_channel"
+        ]
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:telekinesis",
+          "level": 2,
+          "cooldown": 200,
+          "priority": 1,
+          "range": 12,
+          "target": "ATTACK_TARGET",
+          "castTime": 60
+        },
+        {
+          "spell": "irons_spellbooks:cone_of_cold",
+          "level": 2,
+          "cooldown": 160,
+          "priority": 2,
+          "range": 10,
+          "target": "ATTACK_TARGET",
+          "castTime": 40
+        }
+      ]
+    }
+  ]
+}

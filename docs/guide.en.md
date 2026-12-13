@@ -66,7 +66,20 @@ The folder path **must mirror the entity id** — the data pack's own name is ir
 
 Every zombie now casts a level-2 fireball with a 30-tick wind-up, every 200 ticks, at whatever it is attacking.
 
-> Unknown keys are ignored silently, so a typo in a key name will not raise an error. Use `/spellmob validate` and `/spellmob info <mob>` to see what was actually loaded.
+> Unknown keys are ignored with an `unknown key ... was ignored` log line, so a typo will not abort loading but will show up in the log. Use `/spellmob validate`, `/spellmob why` and `/spellmob info <mob>` to see what was actually loaded.
+
+A rule file binds to an entity by its file name (`zombie.json` → `minecraft:zombie`) unless you declare it explicitly:
+
+```json
+{
+  "entities": ["minecraft:zombie", "minecraft:husk"],
+  "goals": [
+    { "spell": "irons_spellbooks:firebolt", "level": 1 }
+  ]
+}
+```
+
+`"entity": "minecraft:zombie"` is the singular form. With a declaration the file name is only a label and one file can serve several mobs; if two files declare the same entity, the one loaded last wins and a warning is logged.
 
 ## Cast fields
 
@@ -85,8 +98,23 @@ Every cast object — inside `goals`, `onHurt`, `onTarget`, `onDeath`, `onKill`,
 | `cooldownGroup` | string | — | `[a-z0-9_.-]{1,32}`. Spells sharing a group share one cooldown — useful for phase changes. |
 | `interruptOnDamage` | bool | `false` | Normal casts only. Channeled spells use the global switch instead. |
 | `repeatOnCast` | bool | `true` | Channeled (CONTINUOUS) spells only: re-run `onCast` every 10 ticks, like ISS's own casters. |
+| `weight` | int 0–1000 | not in the draw | Weighted pick among goal entries at the same trigger and priority; `0` = fallback only. Omit it to keep the ordered behaviour. See [Weighted picks](#weighted-picks-weight). |
 | `target` | string or object | `ATTACK_TARGET` | See [Targets](#targets). |
 | `conditions` | object | — | Health, target distance, plus the `world` and `self` groups below. |
+
+### Weighted picks (`weight`)
+
+By default the first goal entry that passes its checks starts the cast. To make several spells take turns at random, give at least two of them a `weight`:
+
+```json
+"goals": [
+  { "spell": "irons_spellbooks:fireball",        "weight": 5, "cooldown": 120 },
+  { "spell": "irons_spellbooks:icicle",          "weight": 3, "cooldown": 120 },
+  { "spell": "irons_spellbooks:chain_lightning", "weight": 2, "cooldown": 120 }
+]
+```
+
+The draw happens among the entries that already passed cooldown, conditions and target checks; higher weight means more often. `weight: 0` entries never win the draw and work as a fallback pool. `chance` stays independent — it decides whether this round casts at all, `weight` decides which entry. Only `goals` participate; `onHurt`, `onTarget`, `onDeath` and `onKill` still take the first ready entry in list order.
 
 ### Priority and vanilla AI
 
@@ -606,6 +634,12 @@ It is a plain Forge `ModConfigSpec`, so in-game config editors such as **Configu
 | | `bossBarRange` | `48` | Players within this distance see the bar (8–128). |
 | | `bossBarTags` | `["spellmob_boss"]` | Mobs with these tags get a bar; empty means every mob with rules. |
 | | `bossBarCastName` | `true` | Append "casting <spell>" to the bar name while the mob casts; turn it off to keep the plain name. |
+| | `playerCircle` | `off` | Draw the casting circle under players too: `off`, `all` or `tag`. |
+| | `playerCircleTag` | `spellmob_aura` | Tag used by `playerCircle=tag`. |
+| | `playerCircleRadius` | `0.75` | Player circle radius in blocks (0.4–1.5). |
+| | `playerCirclePoints` | `16` | Dust points per ring (8–24); one ring every 2 ticks. |
+| | `playerCircleLevel` | `roman` | Spell level above the player's head: `roman`, `arabic` or `off`. |
+| | `playerLevelMinTicks` | `10` | Minimum ticks the level label stays visible (0–100). |
 | `species` | `extraRules` | empty | Whole-species rules, one JSON object per line. Same schema as a data pack file, minus `variants`. |
 
 When both a data pack and `[species] extraRules` define the same entity, **the data pack wins** and the config entry is ignored (a log line records it).
@@ -627,6 +661,15 @@ A boss tagged with `presentation.bossTags` returns to its pre-fight state once n
 - When no player has been within `bosses.escapeRadius` blocks (default 32) for `bosses.escapeGrace` ticks (default 600, i.e. 30 seconds), the boss resets once.
 - The reset heals it to full, drops the sticky phase lock (back to phase one), clears its target, cancels a running cast and rebuilds its spell goals.
 - It does **not** forget learned spells: scroll learning and boss learning are meant to pile up across fights; the reset only restarts the current fight.
+
+## Player casting visuals
+
+The circle and head label mobs get can be enabled for players too — presentation only, no combat values change:
+
+- `presentation.playerCircle = off|all|tag`: `off` by default; `all` for every player; `tag` only for players carrying `presentation.playerCircleTag` (default `spellmob_aura`, add with `/tag <player> add spellmob_aura`).
+- `playerCircleRadius` (0.75) and `playerCirclePoints` (16, 8–24) control size and density; a ring is drawn every 2 ticks with the school colour of the spell being cast, same palette as mobs.
+- `playerCircleLevel = roman|arabic|off` shows the spell level above the player's head using a server-side `TextDisplay` (scale 0.6, transparent background, default roman). `playerLevelMinTicks` (default 10) keeps instant spells visible long enough to read.
+- Labels are cleaned up when the player dies, logs out or changes dimension; channeled spells keep the circle alive for the whole channel.
 - Set `bosses.resetOnEscape = false` to turn it off.
 
 ## Adaptive bosses
@@ -666,12 +709,13 @@ Permission level 2 required.
 | `/spellmob validate` | Checks every loaded spell id and lists config entries shadowed by data packs. |
 | `/spellmob dump spells` | Writes every registered spell id, cast type and school to `config/spellmob-spells.txt`. |
 | `/spellmob resetcooldown [targets]` | Clears the scroll learning cooldown of the given pets (or yourself), handy while testing. |
+| `/spellmob why <mob>` | Explains, entry by entry, why the mob is not casting right now: cooldown, conditions, target, lists, back-off or chance. |
 
 ## Compatibility notes
 
 - **Server-side only.** Clients do not need the mod; the circles are ordinary particles the server sends.
-- **Data pack paths mirror entity ids.** A file under `data/mypack/` can never affect `minecraft:zombie`.
-- **Unknown JSON keys are ignored.** Typos in field names fail silently — `validate` and `info` are the way to catch them.
+- **Data pack paths mirror entity ids by default.** A file under `data/mypack/` affects `mypack:...` entities; put it under `data/minecraft/spell_casters/` for `minecraft:zombie`, or declare `entity`/`entities` inside the file.
+- **Unknown JSON keys are ignored with a log line.** Typos do not abort loading but appear as `unknown key ... was ignored` — `validate`, `why` and `info` are the way to catch them.
 - **Editor completion.** `docs/spell_casters.schema.json` is a standard JSON Schema; bind it to `spell_casters/*.json` in VS Code or IntelliJ to get completion and typo detection.
 - **ISS versions.** Built against the 3.4.0.9 API and verified against 3.16.3; the jar declares `[1.20.1-3.4.0.9,)`.
 

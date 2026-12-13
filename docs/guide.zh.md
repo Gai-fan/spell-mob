@@ -66,7 +66,20 @@ saves/<世界>/datapacks/我的法术/
 
 所有僵尸现在每 200 tick 对当前攻击目标放一发二级火球，读条 30 tick。
 
-> 未知的键会被静默忽略，所以键名拼错不会报错。用 `/spellmob validate` 和 `/spellmob info <生物>` 确认实际加载了什么。
+规则文件默认按文件名绑定实体：`zombie.json` 对应 `minecraft:zombie`。也可以显式声明，让文件名只作标签、一个文件服务多个生物：
+
+```json
+{
+  "entities": ["minecraft:zombie", "minecraft:husk"],
+  "goals": [
+    { "spell": "irons_spellbooks:firebolt", "level": 1 }
+  ]
+}
+```
+
+`"entity": "minecraft:zombie"` 是单数形式，两者等价；同一实体被两个文件声明时后加载的生效，日志里会提示覆盖。不写 `entity`/`entities` 就沿用文件名。
+
+> 未知的键会被忽略，并在日志里留下 `unknown key ... was ignored` 提示。用 `/spellmob validate` 和 `/spellmob info <生物>` 确认实际加载了什么。
 
 ## 施法字段
 
@@ -85,8 +98,23 @@ saves/<世界>/datapacks/我的法术/
 | `cooldownGroup` | 字符串 | — | `[a-z0-9_.-]{1,32}`；同组法术共用一个冷却，适合做阶段切换。 |
 | `interruptOnDamage` | 布尔 | `false` | 只对普通读条生效；引导法术看全局开关。 |
 | `repeatOnCast` | 布尔 | `true` | 只对引导（CONTINUOUS）法术生效：每 10 tick 重放一次 `onCast`，与 ISS 自己的施法怪一致。 |
+| `weight` | 整数 0–1000 | 不参与 | 同触发器、同优先级下按权重抽签；`0` = 只作后备。不写就不参与抽签。见[权重随机](#权重随机-weight)。 |
 | `target` | 字符串或对象 | `ATTACK_TARGET` | 见[目标](#目标)。 |
 | `conditions` | 对象 | — | 血量、目标距离，以及 `world` / `self` 两组世界与施法者条件。 |
+
+### 权重随机 `weight`
+
+默认同一组 `goals` 里谁先满足条件谁起手（书写顺序）。想让几条法术“每次随机挑一条”，给其中至少两条写上 `weight`：
+
+```json
+"goals": [
+  { "spell": "irons_spellbooks:fireball",   "weight": 5, "cooldown": 120 },
+  { "spell": "irons_spellbooks:icicle",     "weight": 3, "cooldown": 120 },
+  { "spell": "irons_spellbooks:chain_lightning", "weight": 2, "cooldown": 120 }
+]
+```
+
+抽取发生在“冷却、条件、目标都通过”的条目之间，权重越大越常出现；`weight: 0` 的条目永远不会被抽中，适合做“有别的就不放这个”的后备。`chance` 仍然独立——它决定这一轮放不放，`weight` 决定放哪一条。只对 `goals` 生效；`onHurt`、`onTarget`、`onDeath`、`onKill` 这些即时触发仍按列表顺序取第一条就绪的条目。
 
 ### 优先级与原版 AI 的抢占
 
@@ -544,6 +572,15 @@ saves/<世界>/datapacks/我的法术/
 - **不**清除已学会的法术：滚动学习与 Boss 学习都是跨场次积累的设计，重置只负责“这一场重新开始”。
 - 想关掉就设 `bosses.resetOnEscape = false`。
 
+## 玩家施法表现
+
+怪物施法时的脚下法阵与头顶表现，同样可以给玩家开启，方便体感与录像；它只是表现层，不改任何战斗数值：
+
+- `presentation.playerCircle = off|all|tag`：`off` 关闭（默认），`all` 所有玩家，`tag` 只对带 `presentation.playerCircleTag` 标签的玩家生效（默认 `spellmob_aura`，用 `/tag <玩家> add spellmob_aura` 加）。
+- `presentation.playerCircleRadius`（默认 0.75）与 `playerCirclePoints`（默认 16，8–24）控制大小与密度；每 2 tick 画一次，颜色取所施法术的学派色，和怪物同源。
+- `presentation.playerCircleLevel = roman|arabic|off`：在头顶用原版 `TextDisplay` 显示本次施放的法术等级，默认罗马数字、缩放 0.6；`playerLevelMinTicks`（默认 10）保证瞬发法术也至少显示这么久。
+- 玩家死亡、退出、跨维度时标签会被清理；引导法术期间法阵持续存在。
+
 ## 会学习的 Boss
 
 这是给“第二次挑战”准备的机制：Boss 打败过某个玩家后，下次再遇到这个玩家时，会从对方上次用过的法术里随机学会一个，并且总以该法术的最高等级释放。
@@ -631,6 +668,12 @@ saves/<世界>/datapacks/我的法术/
 | | `bossBarRange` | `48` | 这个距离内的玩家能看到血条（8–128）。 |
 | | `bossBarTags` | `["spellmob_boss"]` | 带这些标签的生物显示血条；留空表示所有配置了规则的生物都显示。 |
 | | `bossBarCastName` | `true` | 读条时血条名后面显示“正在施放 xxx”；关掉只显示生物名字。 |
+| | `playerCircle` | `off` | 是否也给玩家画施法法阵：`off` / `all` / `tag`。 |
+| | `playerCircleTag` | `spellmob_aura` | `playerCircle=tag` 时生效的计分板标签。 |
+| | `playerCircleRadius` | `0.75` | 玩家法阵半径（0.4–1.5 格）。 |
+| | `playerCirclePoints` | `16` | 玩家法阵的尘点数（8–24），每 2 tick 画一次。 |
+| | `playerCircleLevel` | `roman` | 玩家头顶法术等级：`roman` / `arabic` / `off`。 |
+| | `playerLevelMinTicks` | `10` | 等级数字的最短显示时间（0–100 tick）。 |
 | `bosses` | `resetOnEscape` | `true` | 带 `presentation.bossTags` 标签的 Boss 在没人交战时是否自动回满血、清掉阶段锁（回到第一阶段）。 |
 | | `escapeRadius` | `32` | 玩家离 Boss 多近才算“还在交战”（8–128 格）。 |
 | | `escapeGrace` | `600` | 连续多少 tick 没有任何玩家在 `escapeRadius` 内就重置（600 = 30 秒）。 |
@@ -651,12 +694,13 @@ saves/<世界>/datapacks/我的法术/
 | `/spellmob validate` | 检查所有已加载的法术 id，并列出被数据包遮蔽的配置条目。 |
 | `/spellmob dump spells` | 把所有已注册的法术 id、施法类型、学派导出到 `config/spellmob-spells.txt`。 |
 | `/spellmob resetcooldown [目标]` | 清掉宠物的卷轴学习冷却（不给参数就是自己），方便反复测试。 |
+| `/spellmob why <目标>` | 逐条说明这只生物现在为什么不施法：冷却、条件、目标、黑白名单、退避、概率，哪一项没过。 |
 
 ## 兼容性说明
 
 - **纯服务端。** 客户端不需要装模组；法阵是服务端发送的普通粒子。
-- **数据包路径必须镜像实体 id。** `data/mypack/` 下的文件永远影响不到 `minecraft:zombie`。
-- **未知 JSON 键会被忽略。** 字段名拼错不会报错——用 `validate` 和 `info` 抓。
+- **数据包路径默认镜像实体 id。** `data/mypack/` 下的文件影响 `mypack:...` 命名空间下的实体；想服务 `minecraft:zombie` 就写在 `data/minecraft/spell_casters/` 下，或者在文件里显式写 `entity`/`entities`。
+- **未知 JSON 键会被忽略并打日志。** 字段名拼错不会中断加载，但日志里会有 `unknown key ... was ignored`——用 `validate`、`why` 和 `info` 抓。
 - **编辑器补全。** 仓库里的 `docs/spell_casters.schema.json` 是标准 JSON Schema，在 VS Code / IntelliJ 里给 `spell_casters/*.json` 绑定 `$schema` 后可以补全字段并标出拼错的键。
 - **ISS 版本。** 以 3.4.0.9 的 API 编译，已在 3.16.3 上验证；jar 声明 `[1.20.1-3.4.0.9,)`。
 

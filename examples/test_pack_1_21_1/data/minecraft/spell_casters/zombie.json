@@ -1,0 +1,77 @@
+{
+  "_comment": "测试用：给僵尸打上对应标签才会施法，普通僵尸不受影响。",
+  "variants": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_basic"
+        ]
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:firebolt",
+          "level": 2,
+          "cooldown": 60,
+          "priority": 1,
+          "range": 16,
+          "target": "ATTACK_TARGET"
+        }
+      ]
+    },
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_filters"
+        ]
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:fang_strike",
+          "level": 2,
+          "cooldown": 80,
+          "priority": 1,
+          "range": 12,
+          "target": {
+            "type": "NEAREST_PLAYER",
+            "filters": {
+              "entityTypes": [
+                "minecraft:player"
+              ],
+              "excludeTags": [
+                "spellmob_test_immune"
+              ],
+              "ignoreCreative": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_group"
+        ]
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:firebolt",
+          "level": 2,
+          "cooldown": 100,
+          "priority": 1,
+          "range": 16,
+          "target": "ATTACK_TARGET",
+          "cooldownGroup": "test_bolt"
+        },
+        {
+          "spell": "irons_spellbooks:icicle",
+          "level": 2,
+          "cooldown": 100,
+          "priority": 2,
+          "range": 16,
+          "target": "ATTACK_TARGET",
+          "cooldownGroup": "test_bolt"
+        }
+      ]
+    }
+  ]
+}

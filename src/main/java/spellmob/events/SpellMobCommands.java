@@ -18,19 +18,23 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.TamableAnimal;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
+import org.jetbrains.annotations.Nullable;
 import spellmob.SpellMob;
 import spellmob.capability.ISpellCaster;
 import spellmob.capability.SpellCaster;
 import spellmob.capability.SpellCasterAttachments;
+import spellmob.config.SpellMobConfig;
 import spellmob.data.SpellCastDefinition;
 import spellmob.data.SpellCasterData;
 import spellmob.data.SpellCasterRegistry;
@@ -38,6 +42,7 @@ import spellmob.data.SpellCasterRules;
 import spellmob.data.SpellCasterVariant;
 import spellmob.goal.CastGoalSync;
 import spellmob.util.Logs;
+import spellmob.util.TargetResolver;
 
 /**
  * Operator commands used to inspect and refresh the loaded definitions.
@@ -73,6 +78,10 @@ public final class SpellMobCommands {
                 .then(Commands.literal("info")
                         .then(Commands.argument("target", EntityArgument.entity())
                                 .executes(context -> info(context.getSource(),
+                                        EntityArgument.getEntity(context, "target")))))
+                .then(Commands.literal("why")
+                        .then(Commands.argument("target", EntityArgument.entity())
+                                .executes(context -> why(context.getSource(),
                                         EntityArgument.getEntity(context, "target")))))
                 .then(Commands.literal("list")
                         .executes(context -> list(context.getSource())))
@@ -187,6 +196,152 @@ public final class SpellMobCommands {
             }
         }
         return 1;
+    }
+
+    /**
+     * Explains, per configured spell, which gate currently stops this mob from casting.
+     *
+     * @param source the command source
+     * @param entity the mob to inspect
+     * @return 1 when the mob was inspected
+     */
+    private static int why(CommandSourceStack source, Entity entity) {
+        if (!(entity instanceof Mob mob)) {
+            source.sendFailure(Component.literal("Only mobs can be spell casters"));
+            return 0;
+        }
+        String name = mob.getName().getString();
+        SpellCasterRules rules = SpellCasterRegistry.get(mob.getType());
+        ISpellCaster state = SpellCasterAttachments.get(mob);
+        SpellCaster caster = state instanceof SpellCaster concrete ? concrete : null;
+        if (rules == null && caster == null) {
+            source.sendSuccess(() -> Component.literal(name + " has no spell_casters data and no caster state"),
+                    false);
+            return 1;
+        }
+        int index = caster != null ? caster.effectiveVariantIndex()
+                : rules.effectiveIndex(mob, -1);
+        String match = rules == null ? "learned only" : rules.describeMatch(index);
+        String origin = rules == null ? "?" : rules.source();
+        source.sendSuccess(() -> Component.literal(name + " -> " + match + " [" + origin + "]"), false);
+        source.sendSuccess(() -> Component.literal("  alive=" + mob.isAlive()
+                + ", target=" + describeTarget(mob)
+                + ", casting=" + (caster != null && caster.isCasting())), false);
+
+        if (!SpellMobConfig.enabled()) {
+            source.sendSuccess(() -> Component.literal("  casting is disabled in the config")
+                    .withStyle(ChatFormatting.RED), false);
+        }
+        if (caster == null) {
+            source.sendSuccess(() -> Component.literal("  no caster state yet: nothing has ticked this mob, run /spellmob resync")
+                    .withStyle(ChatFormatting.YELLOW), false);
+        } else {
+            if (caster.isPhaseActive()) {
+                source.sendSuccess(() -> Component.literal("  a phase show owns this mob right now")
+                        .withStyle(ChatFormatting.YELLOW), false);
+            }
+            if (caster.isCasting()) {
+                SpellCastDefinition casting = caster.castingDefinition();
+                if (casting != null) {
+                    source.sendSuccess(() -> Component.literal("  casting " + casting.spellId()
+                            + " lv" + casting.level() + " (" + caster.castTicksRemaining() + "t left)")
+                            .withStyle(ChatFormatting.AQUA), false);
+                }
+            }
+            int retry = caster.retryTicksRemaining();
+            if (retry > 0) {
+                source.sendSuccess(() -> Component.literal("  back-off after a failed attempt: " + retry + "t")
+                        .withStyle(ChatFormatting.YELLOW), false);
+            }
+        }
+
+        List<SpellCastDefinition> definitions = new ArrayList<>();
+        if (rules != null) {
+            definitions.addAll(rules.resolve(index).goals());
+        }
+        if (caster != null) {
+            definitions.addAll(caster.learnedDefinitions());
+        }
+        if (definitions.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  no spells configured for this variant")
+                    .withStyle(ChatFormatting.GRAY), false);
+            return 1;
+        }
+        for (SpellCastDefinition definition : definitions) {
+            String status = whyStatus(mob, caster, definition);
+            ChatFormatting colour = status.equals("ready") ? ChatFormatting.GREEN
+                    : status.equals("casting now") ? ChatFormatting.AQUA : ChatFormatting.GRAY;
+            source.sendSuccess(() -> Component.literal("  - " + definition.spellId()
+                    + " lv" + definition.level()
+                    + " prio=" + definition.priority()
+                    + (definition.hasWeight() ? " weight=" + definition.drawWeight() : "")
+                    + " -> " + status).withStyle(colour), false);
+        }
+        return 1;
+    }
+
+    private static String describeTarget(Mob mob) {
+        Entity target = mob.getTarget();
+        return target == null ? "none" : target.getName().getString() + " (" + target.getId() + ")";
+    }
+
+    private static String whyStatus(Mob mob, @Nullable SpellCaster caster, SpellCastDefinition definition) {
+        if (!SpellMobConfig.enabled()) {
+            return "casting disabled in config";
+        }
+        if (caster == null) {
+            return "no caster state";
+        }
+        if (caster.isCasting(definition)) {
+            return "casting now";
+        }
+        if (caster.isCasting()) {
+            return "another cast in progress";
+        }
+        if (caster.isPhaseActive()) {
+            return "phase show in progress";
+        }
+        int retry = caster.retryTicksRemaining();
+        if (retry > 0) {
+            return "back-off " + retry + "t";
+        }
+        if (definition.hasWeight() && definition.drawWeight() <= 0) {
+            return "weight 0 (fallback only)";
+        }
+        if (!mob.isAlive() || mob.isDeadOrDying()) {
+            return "not alive";
+        }
+        if (mob instanceof TamableAnimal tame && tame.isOrderedToSit()) {
+            return "sitting";
+        }
+        ResourceLocation typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+        if (SpellMobConfig.isEntityBlacklisted(typeId)
+                || SpellMobConfig.isDimensionBlacklisted(mob.level().dimension().location())) {
+            return "blacklisted by the config";
+        }
+        int cooldown = caster.cooldownTicks(definition);
+        if (cooldown > 0) {
+            return "cooldown " + cooldown + "t";
+        }
+        AbstractSpell spell = definition.spell();
+        if (spell == null) {
+            return "unknown spell id";
+        }
+        if (!spell.isEnabled()) {
+            return "spell disabled in the Iron's Spellbooks config";
+        }
+        TargetResolver.Resolved resolved = TargetResolver.resolve(mob, definition, null);
+        if (resolved == null) {
+            return "no target (" + definition.target().type() + ")";
+        }
+        String conditions = definition.conditions().explain(mob, resolved.entity());
+        if (conditions != null) {
+            return conditions;
+        }
+        if (definition.chance() < 1.0D) {
+            return "ready (chance " + Math.round(definition.chance() * 100.0D) + "%)";
+        }
+        return "ready";
     }
 
     private static int list(CommandSourceStack source) {

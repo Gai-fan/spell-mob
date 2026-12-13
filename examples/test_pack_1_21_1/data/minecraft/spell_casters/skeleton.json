@@ -1,0 +1,32 @@
+{
+  "_comment": "测试长吟唱：施法时有前摇粒子，期间会硬转朝向。",
+  "variants": [
+    {
+      "select": {
+        "tags": [
+          "spellmob_test_long"
+        ]
+      },
+      "goals": [
+        {
+          "spell": "irons_spellbooks:lightning_lance",
+          "level": 2,
+          "cooldown": 100,
+          "priority": 1,
+          "range": 24,
+          "target": "ATTACK_TARGET",
+          "castTime": 40
+        },
+        {
+          "spell": "irons_spellbooks:sonic_boom",
+          "level": 1,
+          "cooldown": 120,
+          "priority": 2,
+          "range": 16,
+          "target": "ATTACK_TARGET",
+          "castTime": 30
+        }
+      ]
+    }
+  ]
+}
