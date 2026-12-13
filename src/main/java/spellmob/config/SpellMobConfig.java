@@ -43,6 +43,12 @@ public final class SpellMobConfig {
     private static final ForgeConfigSpec.DoubleValue BOSS_BAR_RANGE;
     private static final ForgeConfigSpec.ConfigValue<List<? extends String>> BOSS_BAR_TAGS;
     private static final ForgeConfigSpec.BooleanValue BOSS_BAR_CAST_NAME;
+    private static final ForgeConfigSpec.ConfigValue<String> PLAYER_CIRCLE;
+    private static final ForgeConfigSpec.ConfigValue<String> PLAYER_CIRCLE_TAG;
+    private static final ForgeConfigSpec.DoubleValue PLAYER_CIRCLE_RADIUS;
+    private static final ForgeConfigSpec.IntValue PLAYER_CIRCLE_POINTS;
+    private static final ForgeConfigSpec.ConfigValue<String> PLAYER_CIRCLE_LEVEL;
+    private static final ForgeConfigSpec.IntValue PLAYER_LEVEL_MIN_TICKS;
     private static final ForgeConfigSpec.BooleanValue INTERRUPT_CHANNELS_ON_DAMAGE;
     private static final ForgeConfigSpec.IntValue GLOBAL_COOLDOWN;
     private static final ForgeConfigSpec.BooleanValue ADAPTIVE_ENABLED;
@@ -215,11 +221,15 @@ public final class SpellMobConfig {
         PETS_CAST_PRIORITY_OVERRIDES = builder.comment("Per entity type cast priority, e.g. \"minecraft:wolf=2\" (lower runs first).",
                         "（按生物类型单独设置宠物施法优先级，例如 \"minecraft:wolf=2\"；没列出的用 castPriority）")
                 .defineList("castPriorityOverrides", List.<String>of(), value -> value instanceof String);
+        // A plain string on purpose: NeoForge hands a null to the validator while it
+        // fills in keys that an existing config file does not have yet, and the
+        // Collection#contains validator of defineInList throws a NullPointerException
+        // on an immutable list. Anything that is not "priority" is treated as "smart".
         PETS_SPELL_SELECTION = builder.comment(
                         "How a pet picks which learned spell to cast: \"smart\" considers distance and the target,",
                         "\"priority\" always uses the first ready spell in learnedPriority order.",
                         "（宠物如何挑选要放的法术：smart 会看距离和目标，priority 则按 learnedPriority 顺序取第一个可用的）")
-                .defineInList("spellSelection", "smart", List.of("smart", "priority"));
+                .define("spellSelection", "smart");
         builder.pop();
 
         builder.comment("How bosses behave when the fight is abandoned.",
@@ -315,6 +325,29 @@ public final class SpellMobConfig {
                         "Turn this off to keep the plain mob name, for example when the bar is only a health display.",
                         "（施法时在血条名字后面显示“正在施放 xxx”；关掉后只显示生物名字）")
                 .define("bossBarCastName", true);
+        PLAYER_CIRCLE = builder.comment(
+                        "Draw the casting circle under players too: off, all or tag.",
+                        "'tag' only affects players carrying 'playerCircleTag'.",
+                        "（玩家施法时也在脚下画法阵：off 关闭 / all 所有玩家 / tag 仅带 playerCircleTag 标签的玩家）")
+                .define("playerCircle", "off");
+        PLAYER_CIRCLE_TAG = builder.comment("Scoreboard tag used by playerCircle=tag.",
+                        "（playerCircle=tag 时生效的计分板标签）")
+                .define("playerCircleTag", "spellmob_aura");
+        PLAYER_CIRCLE_RADIUS = builder.comment("Player circle radius in blocks (0.4 - 1.5).",
+                        "（玩家法阵半径，0.4–1.5 格）")
+                .defineInRange("playerCircleRadius", 0.75D, 0.4D, 1.5D);
+        PLAYER_CIRCLE_POINTS = builder.comment("Dust points on the player circle, 8 - 24.",
+                        "Every 2 ticks are drawn, so this is also the packet budget.",
+                        "（玩家法阵的尘点数 8–24；每 2 tick 画一次，这个数字也是包量上限）")
+                .defineInRange("playerCirclePoints", 16, 8, 24);
+        PLAYER_CIRCLE_LEVEL = builder.comment(
+                        "Show the spell level above the player's head: roman, arabic or off.",
+                        "（在玩家头顶显示法术等级：roman 罗马数字 / arabic 阿拉伯数字 / off 关闭）")
+                .define("playerCircleLevel", "roman");
+        PLAYER_LEVEL_MIN_TICKS = builder.comment(
+                        "Minimum ticks the level label stays visible, so instant spells do not flash.",
+                        "（等级数字的最短显示时间，避免瞬发法术一闪就没）")
+                .defineInRange("playerLevelMinTicks", 10, 0, 100);
         builder.pop();
 
         builder.comment("Species wide rules kept in this file instead of a data pack.",
@@ -524,7 +557,8 @@ public final class SpellMobConfig {
      * @return true when {@code pets.spellSelection} is {@code smart}
      */
     public static boolean petSmartSelection() {
-        return !ready() || "smart".equalsIgnoreCase(PETS_SPELL_SELECTION.get());
+        // Tolerant on purpose: unknown or blank values fall back to smart instead of failing.
+        return !ready() || !"priority".equalsIgnoreCase(PETS_SPELL_SELECTION.get() == null ? "" : PETS_SPELL_SELECTION.get().trim());
     }
 
     public static boolean bossResetOnEscape() {
@@ -650,6 +684,56 @@ public final class SpellMobConfig {
     /** @return whether the boss bar name shows the spell the mob is currently casting */
     public static boolean bossBarCastName() {
         return !ready() || BOSS_BAR_CAST_NAME.get();
+    }
+
+    /** @return {@code off}, {@code all} or {@code tag}; unknown values fall back to {@code off} */
+    public static String playerCircleMode() {
+        if (!ready()) {
+            return "off";
+        }
+        String value = PLAYER_CIRCLE.get();
+        if (value == null) {
+            return "off";
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        return normalized.equals("all") || normalized.equals("tag") ? normalized : "off";
+    }
+
+    /** @return the scoreboard tag required by {@code playerCircle=tag} */
+    public static String playerCircleTag() {
+        if (!ready()) {
+            return "spellmob_aura";
+        }
+        String value = PLAYER_CIRCLE_TAG.get();
+        return value == null || value.isBlank() ? "spellmob_aura" : value.trim();
+    }
+
+    /** @return player circle radius in blocks */
+    public static double playerCircleRadius() {
+        return ready() ? PLAYER_CIRCLE_RADIUS.get() : 0.75D;
+    }
+
+    /** @return dust points on the player circle */
+    public static int playerCirclePoints() {
+        return ready() ? PLAYER_CIRCLE_POINTS.get() : 16;
+    }
+
+    /** @return {@code roman}, {@code arabic} or {@code off} */
+    public static String playerLevelStyle() {
+        if (!ready()) {
+            return "roman";
+        }
+        String value = PLAYER_CIRCLE_LEVEL.get();
+        if (value == null) {
+            return "roman";
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        return normalized.equals("arabic") || normalized.equals("off") ? normalized : "roman";
+    }
+
+    /** @return minimum ticks the level label stays visible */
+    public static int playerLevelMinTicks() {
+        return ready() ? PLAYER_LEVEL_MIN_TICKS.get() : 10;
     }
 
     /**

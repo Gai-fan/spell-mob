@@ -117,6 +117,9 @@ public final class CastGoalSync {
             if (wrapped.getGoal() instanceof CastSpellGoal goal && goal.mob() == mob) {
                 mob.goalSelector.removeGoal(goal);
             }
+            if (wrapped.getGoal() instanceof WeightedCastGoal goal && goal.mob() == mob) {
+                mob.goalSelector.removeGoal(goal);
+            }
             if (wrapped.getGoal() instanceof PetSpellGoal goal && goal.mob() == mob) {
                 mob.goalSelector.removeGoal(goal);
             }
@@ -140,10 +143,37 @@ public final class CastGoalSync {
         // priority only decides whether a running goal may be replaced. Sorting by priority
         // keeps the documented "lower first" order for our own goals, stable for ties.
         goals.sort(Comparator.comparingInt(SpellCastDefinition::priority));
-        for (SpellCastDefinition definition : goals) {
-            mob.goalSelector.addGoal(definition.priority(), new CastSpellGoal(mob, definition));
+        int added = 0;
+        int cursor = 0;
+        while (cursor < goals.size()) {
+            int end = cursor + 1;
+            while (end < goals.size() && goals.get(end).priority() == goals.get(cursor).priority()) {
+                end++;
+            }
+            List<SpellCastDefinition> group = goals.subList(cursor, end);
+            List<SpellCastDefinition> drawn = group.stream()
+                    .filter(definition -> definition.hasWeight() && definition.drawWeight() > 0)
+                    .toList();
+            if (drawn.size() >= 2) {
+                mob.goalSelector.addGoal(group.get(0).priority(), new WeightedCastGoal(mob, drawn));
+                added++;
+                // Entries without a positive weight stay as fallbacks: they only cast when
+                // the weighted pick cannot find anything ready.
+                for (SpellCastDefinition definition : group) {
+                    if (definition.hasWeight() && definition.drawWeight() > 0) {
+                        continue;
+                    }
+                    mob.goalSelector.addGoal(definition.priority(), new CastSpellGoal(mob, definition));
+                    added++;
+                }
+            } else {
+                for (SpellCastDefinition definition : group) {
+                    mob.goalSelector.addGoal(definition.priority(), new CastSpellGoal(mob, definition));
+                    added++;
+                }
+            }
+            cursor = end;
         }
-        int added = goals.size();
         if (smartPet) {
             mob.goalSelector.addGoal(SpellMobConfig.petCastPriority(mob.getType()), new PetSpellGoal(mob));
             added++;

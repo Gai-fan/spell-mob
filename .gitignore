@@ -120,6 +120,13 @@ run/
 # Datagen output
 run-data/
 
-# Local dev run directory
+# Local build mirror used when maven.neoforged.net is unreachable (environment specific)
+gradle/mirror.init.gradle
+tools/maven_mirror.py
+
+# Local dev run directories (1.20.1 and 1.21.1)
 run-1.20.1/
 
+# Raw Iron's Spells language files pulled out of the mod jars (regenerate with
+# tools/generator/build_spells.mjs); only the derived data/spells.json is tracked.
+tools/generator/data/_raw/

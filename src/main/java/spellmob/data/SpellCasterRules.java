@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Mob;
 import org.jetbrains.annotations.Nullable;
 import spellmob.util.JsonHelper;
@@ -48,6 +49,49 @@ public record SpellCasterRules(SpellCasterData fallback, List<SpellCasterVariant
     }
 
     /**
+     * Reads the entity ids a rule file declares for itself.
+     *
+     * <p>Without {@code entity} / {@code entities} the file name is the entity id, which is the
+     * original format. Declaring them lets one file describe several mobs, or lets the file be
+     * called anything.</p>
+     *
+     * @param json  the file contents
+     * @param where file path, used for error messages
+     * @return the declared ids, empty when the file does not declare any
+     * @throws IllegalArgumentException when an id is malformed
+     */
+    public static List<ResourceLocation> declaredEntities(JsonObject json, String where) {
+        List<ResourceLocation> ids = new ArrayList<>();
+        JsonElement single = json.get("entity");
+        if (single != null && !single.isJsonNull()) {
+            ids.add(requireEntityId(single, where + "/entity"));
+        }
+        JsonElement many = json.get("entities");
+        if (many != null && !many.isJsonNull()) {
+            if (!many.isJsonArray()) {
+                throw new IllegalArgumentException(where + ": 'entities' must be an array of entity ids");
+            }
+            JsonArray array = many.getAsJsonArray();
+            for (int index = 0; index < array.size(); index++) {
+                ids.add(requireEntityId(array.get(index), where + "/entities[" + index + "]"));
+            }
+        }
+        return ids;
+    }
+
+    private static ResourceLocation requireEntityId(JsonElement element, String where) {
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException(where + ": expected an entity id string");
+        }
+        String raw = element.getAsString();
+        ResourceLocation id = ResourceLocation.tryParse(raw);
+        if (id == null) {
+            throw new IllegalArgumentException(where + ": invalid entity id '" + raw + "'");
+        }
+        return id;
+    }
+
+    /**
      * Parses one {@code spell_casters} file.
      *
      * @param json  the file contents
@@ -64,7 +108,8 @@ public record SpellCasterRules(SpellCasterData fallback, List<SpellCasterVariant
             return null;
         }
         JsonHelper.warnUnknown(json, where, "variants", "goals", "onHurt", "onTarget",
-                "onDeath", "onKill", "dropRules", "bossBar", "disableAttackGoals", "$schema");
+                "onDeath", "onKill", "dropRules", "bossBar", "disableAttackGoals", "entity", "entities",
+                "$schema");
 
         SpellCasterData fallback = SpellCasterData.parse(json, where);
         if (fallback == null) {

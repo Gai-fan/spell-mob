@@ -750,7 +750,7 @@ public final class SpellCaster implements ISpellCaster {
                     : SpellMobConfig.learnedSpellCooldown(spell.getSpellCooldown());
             definitions.add(new SpellCastDefinition(spellId, Math.max(1, entry.getValue()),
                     cooldown, priority, range,
-                    TargetSpec.attackTarget(), -1, 10, CastConditions.NONE, false, null, 1.0D, true,
+                    TargetSpec.attackTarget(), -1, 10, CastConditions.NONE, false, null, 1.0D, true, null,
                     "learned/" + spellId));
         }
         return definitions;
@@ -1205,6 +1205,20 @@ public final class SpellCaster implements ISpellCaster {
     @Override
     public int cooldownTicks(SpellCastDefinition definition) {
         return Math.max(cooldowns.getOrDefault(cooldownKey(definition), 0), this.globalCooldown);
+    }
+
+    /**
+     * @return true while a boss phase show owns the mob and no spell may start
+     */
+    public boolean isPhaseActive() {
+        return this.phaseActive;
+    }
+
+    /**
+     * @return ticks left before the failed-cast back-off expires, 0 when it already expired
+     */
+    public int retryTicksRemaining() {
+        return Math.max(0, this.retryAtTick - this.mob.tickCount);
     }
 
     /**

@@ -161,7 +161,9 @@ my_spellmob_pack/
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `goals` | array | 周期性施法，每条是一个施法对象；按 Goal 优先级竞争 |
+| `entity` | string | 可选。显式声明这个文件服务的实体；不写则按文件名推断 |
+| `entities` | array | 可选。一个文件服务多个实体 |
+| `goals` | array | 周期性施法，每条是一个施法对象；按 Goal 优先级竞争，写了 `weight` 的条目按权重抽签 |
 | `onHurt` | object | 受到伤害时触发 |
 | `onTarget` | object | 获得新攻击目标时触发 |
 | `onDeath` | object | 死亡时触发，强制瞬发 |
@@ -171,7 +173,9 @@ my_spellmob_pack/
 | `bossBar` | bool | 为这个物种强制开/关 Boss 血条；不写跟随配置，变体可覆盖 |
 | `disableAttackGoals` | bool | `true` 时移除原版的近战/远程攻击 Goal（默认 `false`，即保留原版攻击）；变体可逐个体覆盖 |
 
-以 `_` 开头的键可以当注释使用；未知键会被忽略。只写 `disableAttackGoals` 也算有效文件。
+以 `_` 开头的键可以当注释使用；未知键会被忽略并在日志里留一行 `unknown key ... was ignored`。只写 `disableAttackGoals` 也算有效文件。
+
+`entity`/`entities` 让文件名只作标签，例如 `"entities": ["minecraft:zombie", "minecraft:husk"]`；不写时仍按 `data/<命名空间>/spell_casters/<实体>.json` 推断。同一实体被两个文件声明时后加载的覆盖前者，日志会提示。
 
 ### 施法对象字段
 
@@ -190,6 +194,7 @@ my_spellmob_pack/
 | `cooldownGroup` | string | 无 | 共享冷却组，1–32 字符，只允许 `a-z0-9_.-`；同组法术共用冷却 |
 | `chance` | double | `1.0` | 每次尝试真正施放的概率（0–1）；未命中时等下一次检查 |
 | `repeatOnCast` | bool | `true` | 仅 `CONTINUOUS` 引导法术：是否每 10 tick 重跑一次 `onCast`；对于“每次结算都会重新生成实体”的法术建议设为 `false` |
+| `weight` | int | 不参与 | 0–1000。同一组 `goals` 里至少两条写了 `weight` 时，在这轮通过全部检查的条目间按权重抽一条；`0` 表示只作后备。`chance` 仍独立决定放不放 |
 
 #### 优先级与原版 AI 的抢占
 
@@ -592,6 +597,12 @@ jar **不再内置任何 `spell_casters` 规则**：只装模组不会改变任�
 | `presentation.bossBarRange` | `48` | 该距离内的玩家能看到血条（8–128） |
 | `presentation.bossBarTags` | `["spellmob_boss"]` | 带这些标签的生物显示血条；留空表示所有配置了规则的生物 |
 | `presentation.bossBarCastName` | `true` | 读条时血条名后面显示“正在施放 xxx”；关掉只显示生物名字 |
+| `presentation.playerCircle` | `off` | 是否也给玩家画施法法阵：`off` / `all` / `tag` |
+| `presentation.playerCircleTag` | `spellmob_aura` | `playerCircle=tag` 时生效的计分板标签 |
+| `presentation.playerCircleRadius` | `0.75` | 玩家法阵半径（0.4–1.5 格） |
+| `presentation.playerCirclePoints` | `16` | 玩家法阵的尘点数（8–24），每 2 tick 画一次 |
+| `presentation.playerCircleLevel` | `roman` | 玩家头顶法术等级：`roman` / `arabic` / `off` |
+| `presentation.playerLevelMinTicks` | `10` | 等级数字的最短显示时间（0–100 tick） |
 | `bosses.resetOnEscape` | `true` | 带 `presentation.bossTags` 标签的 Boss 在没人交战后回满血、清掉阶段锁（回到第一阶段）；不清除已学会的法术 |
 | `bosses.escapeRadius` | `32` | 玩家离 Boss 多近才算还在交战（8–128 格） |
 | `bosses.escapeGrace` | `600` | 连续多少 tick 没有玩家在 `escapeRadius` 内就重置（600 = 30 秒） |
@@ -640,6 +651,7 @@ extraRules = [
 | `/spellmob validate` | 用当前 ISS 法术表复查已加载配置，列出缺失/被禁用的法术与被数据包遮蔽的配置项 |
 | `/spellmob dump spells` | 把所有已注册的法术 id、施法类型、学派导出到 `config/spellmob-spells.txt`，写数据包时直接查 |
 | `/spellmob resetcooldown [目标]` | 清掉宠物的卷轴学习冷却（不给参数就是自己） |
+| `/spellmob why <目标>` | 逐条解释这只生物现在为什么没施法：冷却、条件、目标、黑白名单、退避、概率，具体卡在哪一步 |
 
 > 加载阶段被丢弃的条目（例如拼错法术 id）只会出现在日志里，`/spellmob validate` 检查的是已经成功加载的定义。排错时两者一起看。
 
@@ -733,6 +745,7 @@ JAVA_HOME=/path/to/jdk-21 ./gradlew build
   - `src/main/resources/data/...`：数据包资源目录（当前为空，规则由外部数据包提供）；
   - `examples/`：可直接安装的数据包示例；
   - `docs/`：中英文详细指南；`docs/tutorial.zh.md` 是面向数据包作者的完整教程。
+- 维护与交接请先读 `docs/handoff.md`：当前状态、已定型的设计决策、构建与发布流程、工具链的坑，以及两分支的平台差异。
 
 ## 贡献与许可
 

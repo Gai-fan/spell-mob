@@ -158,6 +158,7 @@ public final class CasterEvents {
             ScrollRituals.tick(event.getServer());
             PetBehavior.tickAggressive(event.getServer(),
                     event.getServer().overworld().getGameTime());
+            PlayerCastingVisuals.tick(event.getServer());
         }
     }
 

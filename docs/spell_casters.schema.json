@@ -11,6 +11,17 @@
     "_comment": {
       "type": "string"
     },
+    "entity": {
+      "type": "string",
+      "description": "Entity id this file applies to. When omitted, the file name is used."
+    },
+    "entities": {
+      "type": "array",
+      "description": "Several entity ids served by one file. When omitted, the file name is used.",
+      "items": {
+        "type": "string"
+      }
+    },
     "variants": {
       "type": "array",
       "description": "Per-individual rules. The first variant whose select matches wins.",
@@ -232,6 +243,12 @@
           "type": "boolean",
           "default": true,
           "description": "For channeled spells: replay onCast every 10 ticks."
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Weighted pick among goal entries at the same trigger and priority. Omit to keep the ordered behaviour; 0 means fallback only."
         },
         "target": {
           "$ref": "#/definitions/target"

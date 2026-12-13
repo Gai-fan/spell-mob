@@ -43,6 +43,25 @@ public final class JsonHelper {
         }
     }
 
+    /**
+     * Reads an optional integer, keeping the difference between "absent" and "explicitly 0".
+     *
+     * @param object the json object
+     * @param key    the key to read
+     * @return the value, or null when the key is absent or null
+     */
+    public static @Nullable Integer optIntOrNull(JsonObject object, String key) {
+        JsonElement element = object.get(key);
+        if (element == null || element.isJsonNull()) {
+            return null;
+        }
+        try {
+            return element.getAsInt();
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("'" + key + "' must be an integer");
+        }
+    }
+
     public static double optDouble(JsonObject object, String key, double fallback) {
         JsonElement element = object.get(key);
         if (element == null || element.isJsonNull()) {

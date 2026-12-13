@@ -76,6 +76,7 @@ my_spellmob_pack/
 
 | 字段 | 作用 |
 |---|---|
+| `entity` / `entities` | 显式声明这个文件服务的实体（单个字符串或数组）；不写则按文件名推断 |
 | `goals` | 周期性施法条目 |
 | `onHurt` | 受到伤害时触发 |
 | `onTarget` | 获得新攻击目标时触发 |
@@ -106,6 +107,7 @@ my_spellmob_pack/
 | `chance` | `1.0` | 每次尝试真正施放的概率 0–1 |
 | `interruptOnDamage` | `false` | 吟唱期受伤是否打断；引导法术改用 `balance.interruptChannelsOnDamage` 与 `protection.channelImmuneTags` |
 | `repeatOnCast` | `true` | 仅 CONTINUOUS 引导法术：是否每 10 tick 重跑 `onCast` |
+| `weight` | 不参与 | 仅 `goals`：同触发器、同优先级下，有两条以上写了 `weight` 时按权重随机选一条；`0` 只作后备 |
 | `conditions` | 无 | 施法前条件，见第八节 |
 
 ### 优先级与原版 AI 的抢占
@@ -456,6 +458,14 @@ Boss 记住与它交战玩家施放的法术；玩家败给它之后，下次交
 
 `[bosses] resetOnEscape = true` 时，玩家全部离开 `escapeRadius`（默认 32 格）并持续 `escapeGrace`（默认 600 tick）后，Boss 回满血、清阶段锁与目标、停止寻路，保留已学法术，相当于“重置回一阶段”。
 
+### 玩家施法表现
+
+同一套法阵也可以画在玩家脚下，只是外观，不影响数值：
+
+- `presentation.playerCircle = off|all|tag`（默认 `off`）；`tag` 模式只对带 `playerCircleTag`（默认 `spellmob_aura`）的玩家生效。
+- `playerCircleRadius`（0.75）与 `playerCirclePoints`（16）控制大小与密度，颜色取所施法术的学派色。
+- `presentation.playerCircleLevel = roman|arabic|off` 在头顶显示法术等级（原版 `TextDisplay`，纯服务端），`playerLevelMinTicks` 保证瞬发法术也能看清。
+
 ## 十二、宠物学习卷轴
 
 已驯服的宠物（带 `scrollLearning.learnerTag` 标签，或变体 `learner: true`）可以被卷轴教会法术：
@@ -489,6 +499,7 @@ Boss 记住与它交战玩家施放的法术；玩家败给它之后，下次交
 | `/spellmob resync` | 按当前标签与状态重建 Goal |
 | `/spellmob dump spells` | 把已注册法术导出到 `config/spellmob-spells.txt` |
 | `/spellmob resetcooldown [目标]` | 重置宠物学习冷却 |
+| `/spellmob why <目标>` | 逐条说明现在为什么不施法（冷却、条件、目标、退避、概率） |
 
 `general.debugLogging = true` 后日志会输出施法开始/完成/取消原因与 Goal 同步。
 

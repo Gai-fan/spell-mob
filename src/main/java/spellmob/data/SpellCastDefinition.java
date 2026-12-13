@@ -37,12 +37,14 @@ import spellmob.util.JsonHelper;
  * @param cooldownGroup     optional shared cooldown group; spells in one group share a cooldown
  * @param chance            probability (0..1) of actually attempting the cast
  * @param repeatOnCast      whether a channeled (CONTINUOUS) spell re-runs its onCast every 10 ticks
+ * @param weight            optional selection weight inside one goal priority group; null keeps the
+ *                          legacy first-ready order, 0 excludes the entry from the draw
  * @param where             human readable origin of this entry, used in log messages
  */
 public record SpellCastDefinition(ResourceLocation spellId, int level, int cooldownTicks, int priority, double range,
                                   TargetSpec target, int castTimeTicks, int checkInterval, CastConditions conditions,
                                   boolean interruptOnDamage, @Nullable String cooldownGroup, double chance,
-                                  boolean repeatOnCast, String where) {
+                                  boolean repeatOnCast, @Nullable Integer weight, String where) {
 
     /** Shape of {@code cooldownGroup}: short, lowercase and safe to use as a cooldown map key. */
     private static final Pattern COOLDOWN_GROUP = Pattern.compile("[a-z0-9_.-]{1,32}");
@@ -53,6 +55,9 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
         checkInterval = Math.max(1, Math.min(200, checkInterval));
         range = Math.max(1.0D, range);
         chance = Math.max(0.0D, Math.min(1.0D, chance));
+        if (weight != null) {
+            weight = Math.max(0, Math.min(1000, weight));
+        }
         if (cooldownGroup != null) {
             cooldownGroup = cooldownGroup.trim();
             if (cooldownGroup.isEmpty()) {
@@ -76,6 +81,16 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
         return SpellRegistry.getSpell(spellId);
     }
 
+    /** @return true when the entry opts into weighted selection */
+    public boolean hasWeight() {
+        return weight != null;
+    }
+
+    /** @return the weight used by the draw, 1 when the entry did not set one */
+    public int drawWeight() {
+        return weight == null ? 1 : weight;
+    }
+
     /** @return the range actually used for targeting, capped by the server config */
     public double effectiveRange() {
         return Math.min(range, SpellMobConfig.maxRange());
@@ -92,7 +107,7 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
     public static SpellCastDefinition parse(JsonObject json, String where) {
         JsonHelper.warnUnknown(json, where, "spell", "level", "cooldown", "priority", "range", "target",
                 "castTime", "checkInterval", "conditions", "interruptOnDamage", "cooldownGroup", "chance",
-                "repeatOnCast");
+                "repeatOnCast", "weight");
         String rawSpell = JsonHelper.requireString(json, "spell", where);
         ResourceLocation spellId = ResourceLocation.tryParse(rawSpell);
         if (spellId == null) {
@@ -130,6 +145,7 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
                 rawGroup,
                 JsonHelper.optDouble(json, "chance", 1.0D),
                 JsonHelper.optBoolean(json, "repeatOnCast", true),
+                JsonHelper.optIntOrNull(json, "weight"),
                 where);
     }
 
