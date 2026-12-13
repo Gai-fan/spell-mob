@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SpellMob 数据包生成器</title>
+<script>window.__uncaughtErrors=[];window.addEventListener('error',function(e){window.__uncaughtErrors.push(String(e.message||e.error||e));});window.addEventListener('unhandledrejection',function(e){window.__uncaughtErrors.push(String(e.reason||e));});</script>
 <style>
 /* SpellMob 数据包生成器 —— 全部样式，无外部依赖 */
 
@@ -1746,6 +1747,8 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   </div>
 
   <div class="topacts">
+    <button class="btn mini" id="lang-toggle" data-act="language" type="button" title="切换语言">中文 / English</button>
+    <button class="btn mini" data-act="check-all" type="button">检查</button>
     <button class="btn mini" id="undo-btn" data-act="undo" title="撤销（Ctrl+Z）" disabled>↶</button>
     <button class="btn mini" id="redo-btn" data-act="redo" title="重做（Ctrl+Shift+Z）" disabled>↷</button>
     <button class="btn" data-act="batch" title="批量更改">批量更改</button>
@@ -1779,7 +1782,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     </div>
     <input id="entity-search" class="side-search" placeholder="搜实体 id 或中文名（按 / 或 Ctrl+Shift+K）" spellcheck="false" autocomplete="off">
     <ul id="entity-list" class="entity-list"></ul>
-    <p class="side-hint">每个实体一个文件：<code>data/&lt;ns&gt;/spell_casters/&lt;id&gt;.json</code></p>
+    <p class="side-hint">导出按实体拆分文件；导入时单个 JSON 可声明多个实体。</p>
   </aside>
 
   <section id="editor" class="editor"></section>
@@ -1806,6 +1809,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         </div>
         <button class="btn mini" id="fix-all" data-act="fix-all" hidden>一键修复</button>
       </div>
+      <div id="validate-statistics" class="validate-statistics"></div>
       <div class="problem-summary" id="problem-summary"></div>
       <ul id="problem-list" class="problems"></ul>
     </div>
@@ -1838,7 +1842,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
 
 <datalist id="spell-list"></datalist>
 <datalist id="entity-id-list"></datalist>
-<input id="file-input" class="sr-only" type="file" accept=".json,application/json">
+<input id="file-input" class="sr-only" type="file" multiple accept=".json,application/json">
 
 <script>
 (function (root) {
@@ -1846,6 +1850,9 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   var SMGEN = root.SMGEN || (root.SMGEN = {});
 
   var PACK_FORMATS = { "1.20.1": 15, "1.21.1": 48 };
+  var BIOMES = "badlands,bamboo_jungle,basalt_deltas,beach,birch_forest,cherry_grove,cold_ocean,crimson_forest,dark_forest,deep_cold_ocean,deep_dark,deep_frozen_ocean,deep_lukewarm_ocean,deep_ocean,desert,dripstone_caves,eroded_badlands,flower_forest,forest,frozen_ocean,frozen_peaks,frozen_river,grove,ice_spikes,jagged_peaks,jungle, lukewarm_ocean,lush_caves,mangrove_swamp,meadow,mushroom_fields,nether_wastes,ocean,old_growth_birch_forest,old_growth_pine_taiga,old_growth_spruce_taiga,plains,river,savanna,savanna_plateau,small_end_islands,snowy_beach,snowy_plains,snowy_slopes,snowy_taiga,soul_sand_valley,sparse_jungle,stony_peaks,stony_shore,sunflower_plains,swamp,taiga,the_end,the_void,warm_ocean,warped_forest,windswept_forest,windswept_gravelly_hills,windswept_hills,windswept_savanna,wooded_badlands".split(",").map(function (id) { return "minecraft:" + id.trim(); });
+  var BIOME_TAGS = "is_badlands,is_beach,is_deep_ocean,is_desert,is_forest,is_hill,is_jungle,is_mountain,is_ocean,is_overworld,is_river,is_savanna,is_snowy,is_taiga,is_nether,is_end,has_structure/village_plains,has_structure/village_desert,has_structure/village_savanna,has_structure/village_snowy,has_structure/village_taiga".split(",");
+  var STRUCTURES = "ancient_city,bastion_remnant,buried_treasure,desert_pyramid,end_city,fortress,igloo,jungle_pyramid,mansion,mineshaft,monument,ocean_ruin,pillager_outpost,ruined_portal,shipwreck,swamp_hut,trail_ruins,village_plains,village_desert,village_savanna,village_snowy,village_taiga".split(",").map(function (id) { return "minecraft:" + id; });
 
   // 枚举值必须与 Java 侧完全一致（大小写不敏感，但输出保持大写更可读）。
   var TARGET_TYPES = [
@@ -1946,7 +1953,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         { k: "游戏内生效", text: "zip 放进 world/datapacks，/reload 之后必须再执行 /spellmob resync —— 只 /reload 不会替换已经加载生物的 goal。" },
         { k: "$schema", text: "可选的 IDE 提示字段。根白名单里包含它，写了不会报错，也不影响加载（2.2.5 起修好）。" },
         { k: "查错", text: "加载失败的原因在日志的 [SpellMob] 行；/spellmob list 看已加载的定义。" },
-        { k: "新建与示范", text: "左侧「新建」里既能建空白实体，也能直接套三个示范模板（僵尸只会施法 / 烈焰人火焰法师 / 凋灵骷髅三阶段 Boss）。模板只是起点，建完随便改；同 id 已存在会问是否覆盖。" },
+        { k: "新建与模板", text: "左侧「新建」里可以建空白实体，也可以直接创建远程法师、近战爆发、阶段 Boss 或驯服宠物模板；同 id 已存在会询问是否覆盖。" },
         { k: "单文件 dist", text: "node build.mjs 会把 CSS 和四个脚本内联成 dist/spellmob-generator.html，双击就能用；index.html 是开发入口，改完源码要重新 build，dist 不要手改。" }
       ]
     },
@@ -1959,7 +1966,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         { k: "onTarget", text: "获得新攻击目标时施放，单个对象。" },
         { k: "onDeath", text: "死亡时强制施放，忽略吟唱时间，单个对象。" },
         { k: "onKill", text: "击杀活体后由击杀者施放，单个对象。" },
-        { k: "dropRules", text: "物种级掉落规则。生物死亡时所有 select 匹配的规则都会投，不再互相替换。" },
+        { k: "dropRules", text: "物种级掉落规则。生物死亡时所有 select 匹配的规则都会投，不再互相替换；根层 select 可省略，省略时文件内所有生物都掉，只按 name / nameRegex / tags 匹配。" },
         { k: "variants", text: "按顺序匹配，第一个命中生效。索引越小越靠前（越“深”的阶段）。" }
       ]
     },
@@ -1990,6 +1997,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         { k: "castTime", def: "-1", text: "吟唱 tick。负数表示用法术自带的吟唱时间。" },
         { k: "checkInterval", def: "10", text: "goal 重新判断可用性的间隔（tick），clamp 1..200。" },
         { k: "chance", def: "1.0", text: "0..1，每次尝试真正施法的概率。" },
+        { k: "weight", text: "可选整数 0..1000。缺省不写，0 不参与加权；先进行 chance 判定，再按 weight 加权选择。" },
         { k: "repeatOnCast", def: "true", text: "持续性（CONTINUOUS）法术是否每 10 tick 重跑一次 onCast。" },
         { k: "interruptOnDamage", def: "false", text: "吟唱期间受伤是否打断这次施法。" },
         { k: "cooldownGroup", text: "可选。1–32 个 a-z 0-9 _ . - 字符，同组的法术共享冷却；不符合正则会抛错。" }
@@ -2017,6 +2025,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       id: "conditions", title: "条件", items: [
         { k: "healthBelow / healthAbove", def: "1 / 0", text: "施法者自己的血量比例。写顶层；写在 self 里也能读到，但顶层优先。" },
         { k: "minTargetDistance / maxTargetDistance", def: "0 / 无穷", text: "与目标的距离。写顶层；也可写在 target 子对象里，顶层优先。" },
+        { k: "conditions.target.isPlayer", text: "三态布尔：不写不限制，true 只匹配玩家，false 只匹配非玩家。" },
         { k: "self.onFire / inWater / inLava / frozen", text: "三态布尔：不写 = 不关心，true / false 才是硬条件。" },
         { k: "world.time", text: "dawn / day / dusk / night，可以字符串或数组。没有天空光照的维度（下界、末地）永远不匹配。" },
         { k: "world.timeOfDay", text: "time 的别名，两个都写时 time 优先。" },
@@ -2025,6 +2034,9 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         { k: "world.dimension", text: "维度 id 或数组，支持模组维度，例如 twilightforest:twilight_forest。" },
         { k: "world.difficulty", text: "peaceful / easy / normal / hard。" },
         { k: "world.minDay", text: "世界年龄下限（天）。" },
+        { k: "world.biome", text: "生物群系注册 id 或字符串数组。未知内置 id 会提示，模组 id 仍可用。" },
+        { k: "world.biomeTag", text: "生物群系标签或数组，# 前缀可省略。" },
+        { k: "world.structure", text: "结构注册 id 或数组，例如 minecraft:village_plains。" },
         { k: "world 里的未知键", text: "会直接抛错，整条施法条目被丢弃 —— 这里不是警告。" }
       ]
     },
@@ -2103,6 +2115,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     },
     {
       id: "export", title: "导出与工程", items: [
+        { k: "entity / entities", text: "规则文件可声明一个 entity 字符串或 entities 数组。导出时每个实体拆成独立文件，文件名由实体 id 决定。" },
         { k: "zip 结构", text: "根目录直接是 pack.mcmeta 与 data/<命名空间>/spell_casters/<实体>.json，不能再套一层文件夹，否则游戏读不到。" },
         { k: "pack_format", text: "只随游戏版本变：1.20.1 = 15，1.21.1 = 48。spell_casters 的数据结构在两个版本里完全一致。" },
         { k: "输出「仅非默认字段」", text: "只写你填过的字段，导出结果和手写的一致，适合直接读。" },
@@ -2145,64 +2158,58 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
 
   var PRESETS = [
     {
-      key: "zombie",
-      title: "僵尸 · 只会施法",
-      desc: "关掉原版近战，只靠法术打人：远程魔法箭 + 贴脸火球，被打时回敬一发火矢。",
-      entity: "minecraft:zombie",
+      key: "ranged-mage",
+      title: "远程法师 · 骷髅",
+      desc: "适合远程压制，目标进入射程后用魔法箭和火球主动施法。",
+      entity: "minecraft:skeleton",
       body: {
         disableAttackGoals: true,
         goals: [
-          { spell: "irons_spellbooks:magic_arrow", level: 1, cooldown: 80, priority: 2, range: 20 },
-          { spell: "irons_spellbooks:fireball", level: 2, cooldown: 160, priority: 1, range: 24, castTime: 20 }
-        ],
-        onHurt: { spell: "irons_spellbooks:firebolt", level: 1, cooldown: 200, priority: 3, target: "LAST_DAMAGE_SOURCE" }
-      }
-    },
-    {
-      key: "blaze",
-      title: "烈焰人 · 火焰法师",
-      desc: "两条主动法术 + 掉落规则，演示 chance、cooldownGroup 和过滤器；不写 disableAttackGoals，保留原版近战。",
-      entity: "minecraft:blaze",
-      body: {
-        goals: [
-          { spell: "irons_spellbooks:fire_breath", level: 2, cooldown: 160, priority: 1, range: 12, castTime: 30, cooldownGroup: "blaze_breath", chance: 0.7 },
-          { spell: "irons_spellbooks:fireball", level: 3, cooldown: 100, priority: 2, range: 24, target: { type: "ATTACK_TARGET", sort: "NEAREST", filters: { ignoreCreative: true, excludeCasterTeam: true } } }
-        ],
-        dropRules: [
-          { chance: 1, drops: [{ item: "minecraft:blaze_rod", min: 1, max: 2 }] }
+          { spell: "irons_spellbooks:magic_arrow", level: 2, cooldown: 80, priority: 2, range: 24 },
+          { spell: "irons_spellbooks:fireball", level: 3, cooldown: 180, priority: 1, range: 28, castTime: 20 }
         ]
       }
     },
     {
+      key: "close-burst",
+      title: "近战爆发 · 苦力怕",
+      desc: "适合贴身战斗，主动使用猩红斩击，死亡时对自身触发烟火四射。",
+      entity: "minecraft:creeper",
+      body: {
+        goals: [
+          { spell: "irons_spellbooks:blood_slash", level: 2, cooldown: 80, priority: 1, range: 5 }
+        ],
+        onDeath: { spell: "irons_spellbooks:firecracker", level: 2, target: "SELF" }
+      }
+    },
+    {
       key: "boss",
-      title: "凋灵骷髅 · 三阶段 Boss",
-      desc: "按血量分三阶段，sticky 锁定 + onPhase 演出（标题/震屏/召唤/雷暴）；最终阶段关闭原版近战。",
+      title: "阶段 Boss · 凋灵骷髅",
+      desc: "适合多阶段首领，血量降到 65% 和 30% 时切换法术并触发阶段演出，始终显示血条。",
       entity: "minecraft:wither_skeleton",
       body: {
+        bossBar: true,
         goals: [
           { spell: "irons_spellbooks:magic_arrow", level: 1, cooldown: 100, priority: 2, range: 20 }
         ],
         dropRules: [
-          { chance: 1, drops: [{ item: "minecraft:gold_ingot", min: 1, max: 3 }] },
-          { chance: 0.5, drops: [{ item: "minecraft:emerald", min: 2, max: 5, looting: false }] }
+          { chance: 1, drops: [{ item: "minecraft:gold_ingot", min: 1, max: 3 }] }
         ],
         variants: [
           {
             select: { healthBelow: 0.3 },
             sticky: true,
-            bossBar: true,
             disableAttackGoals: true,
             onPhase: {
-              title: "%s 进入狂暴",
-              subtitle: "第三阶段",
+              title: "%s 进入最终阶段",
+              subtitle: "最终阶段",
               sound: "minecraft:entity.wither.spawn",
               shake: { duration: 20, radius: 16 },
               burst: { radius: 6, color: "auto" },
               knockback: 1.2,
               invulnerableTicks: 60,
               phaseTicks: 60,
-              weather: "thunder",
-              summon: { entity: "minecraft:wither_skeleton", count: 3, radius: 4 }
+              weather: "thunder"
             },
             goals: [
               { spell: "irons_spellbooks:wither_skull", level: 3, cooldown: 80, priority: 1, range: 32 },
@@ -2211,10 +2218,24 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
           },
           {
             select: { healthBelow: 0.65 },
-            onPhase: { title: "%s 怒火中烧", subtitle: "第二阶段", shake: { duration: 12 }, burst: { radius: 4, color: "auto" } },
+            onPhase: { title: "%s 进入第二阶段", subtitle: "第二阶段", shake: { duration: 12 }, burst: { radius: 4, color: "auto" } },
             goals: [
               { spell: "irons_spellbooks:wither_skull", level: 1, cooldown: 140, priority: 2, range: 24 }
             ]
+          }
+        ]
+      }
+    },
+    {
+      key: "tamed-support",
+      title: "宠物支援 · 狼",
+      desc: "适合驯服狼保护主人，狼受伤时向主人施放治疗。",
+      entity: "minecraft:wolf",
+      body: {
+        variants: [
+          {
+            select: { tamed: true },
+            onHurt: { spell: "irons_spellbooks:heal", level: 1, cooldown: 160, priority: 1, target: "OWNER" }
           }
         ]
       }
@@ -2222,9 +2243,12 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   ];
 
   SMGEN.DATA = {
-    version: "1.0.1",
-    modVersion: "2.2.0",
+    version: "1.1.0",
+    modVersion: "2.3.0",
     PACK_FORMATS: PACK_FORMATS,
+    BIOMES: BIOMES,
+    BIOME_TAGS: BIOME_TAGS,
+    STRUCTURES: STRUCTURES,
     VERSIONS: ["1.20.1", "1.21.1"],
     TARGET_TYPES: TARGET_TYPES,
     TARGET_SORTS: TARGET_SORTS,
@@ -2616,8 +2640,100 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   /** 一个实体的规则 → 写进文件的 JSON（min 只留填过的，full 补齐默认值）。 */
   C.rulesToJson = function (rules, outputMode) {
     var copy = C.clone(rules || {});
+    C.cleanDropSelects(copy);
     if (outputMode === "full") C.expandAll(copy);
     return C.clean(copy) || {};
+  };
+
+  /** 根层掉落不支持血量与驯服筛选；清理旧字段并返回供检查页显示的迁移提示。 */
+  C.cleanDropSelects = function (rules) {
+    var warnings = [];
+    if (!C.isObj(rules) || !C.isArr(rules.dropRules)) return warnings;
+    rules.dropRules.forEach(function (rule, index) {
+      if (!C.isObj(rule) || !C.isObj(rule.select)) return;
+      ["healthBelow", "healthAbove", "tamed"].forEach(function (key) {
+        if (!Object.prototype.hasOwnProperty.call(rule.select, key)) return;
+        delete rule.select[key];
+        warnings.push({
+          path: "dropRules[" + index + "].select." + key,
+          msg: "已忽略：掉落只按身份匹配"
+        });
+      });
+      var hasSelectorContent = Object.keys(rule.select).some(function (key) {
+        var value = rule.select[key];
+        if (key.charAt(0) === "_") return false;
+        if (key === "name" || key === "nameRegex") return value !== undefined && value !== null && value !== "";
+        if (key === "tags") return !C.isArr(value) || value.length > 0;
+        return true;
+      });
+      if (!hasSelectorContent) delete rule.select;
+    });
+    return warnings;
+  };
+
+  /** 解析单个 JSON 文件，推断实体 id，并把 entities 声明拆成独立规则记录。 */
+  C.parseRuleDocument = function (json, filename) {
+    var path = String(filename || "").replace(/\\/g, "/");
+    var base = path.slice(path.lastIndexOf("/") + 1);
+    var stem = base.replace(/\.json$/i, "");
+    if (!C.isObj(json)) return { kind: "error", reason: "JSON 根节点必须是对象。" };
+    var studioEntities = C.isArr(json.entities) && json.entities.length > 0
+      && json.entities.every(function (entry) { return C.isObj(entry) && typeof entry.id === "string"; });
+    if (json.app === "spellmob-datapack-generator" || (json.format === 1 && C.isObj(json.entities))
+      || studioEntities || (C.isObj(json.entities) && (json.name || json.packFormat != null || json.mcVersion || json.namespace))
+      || (C.isArr(json.entities) && !json.entities.length
+        && (json.name || json.packFormat != null || json.mcVersion || json.namespace))) {
+      return { kind: "project", reason: "工程文件" };
+    }
+    if (/^pack\.mcmeta$/i.test(base) || (C.isObj(json.pack) && json.pack.pack_format != null)) {
+      return { kind: "skip", category: "数据包元数据", reason: "pack.mcmeta 不是实体规则文件。" };
+    }
+    if (/\.schema\.json$/i.test(base) || /(?:^|\/)schema(?:\/|$)/i.test(path)
+      || (json.type === "object" && C.isObj(json.properties))) {
+      return { kind: "skip", category: "Schema", reason: "JSON Schema 文件不是实体规则。" };
+    }
+    if (stem.charAt(0) === "_") {
+      return { kind: "skip", category: "注释文件", reason: "以下划线开头的 JSON 文件按注释文件跳过。" };
+    }
+
+    var ruleKeys = ["goals", "variants", "onHurt", "onTarget", "onDeath", "onKill", "dropRules", "disableAttackGoals"];
+    var looksLikeRule = ruleKeys.some(function (key) { return json[key] !== undefined; })
+      || json.entity !== undefined || json.entities !== undefined;
+    if (!looksLikeRule) {
+      return { kind: "skip", category: "非规则 JSON", reason: "没有找到实体规则字段。" };
+    }
+
+    var pathMatch = /(?:^|\/)data\/([^/]+)\/spell_casters\/(.+)\.json$/i.exec(path);
+    var ids;
+    if (pathMatch) {
+      ids = [pathMatch[1] + ":" + pathMatch[2]];
+    } else if (json.entities !== undefined) {
+      if (!C.isArr(json.entities)) return { kind: "error", reason: "entities 必须是实体 id 数组。" };
+      ids = json.entities.slice();
+    } else if (json.entity !== undefined) {
+      if (typeof json.entity !== "string") return { kind: "error", reason: "entity 必须是实体 id 字符串。" };
+      ids = [json.entity];
+    } else {
+      ids = [stem];
+    }
+    if (!ids.length) return { kind: "error", reason: "entities 数组为空，没有可导入的实体。" };
+
+    var rules = C.clone(json);
+    delete rules.entity;
+    delete rules.entities;
+    var records = [];
+    var warnings = [];
+    for (var i = 0; i < ids.length; i++) {
+      var split = C.splitEntityId(ids[i]);
+      if (!split) return { kind: "error", reason: "实体 id 不合法：" + ids[i] };
+      var recordRules = C.clone(rules);
+      var recordWarnings = C.cleanDropSelects(recordRules).map(function (warning) {
+        return { entity: split.full, path: warning.path, msg: warning.msg, source: path || base };
+      });
+      warnings = warnings.concat(recordWarnings);
+      records.push({ entity: split.full, rules: recordRules, warnings: recordWarnings, source: path || base });
+    }
+    return { kind: "rules", records: records, warnings: warnings };
   };
 
   C.packMeta = function (project) {
@@ -2634,11 +2750,29 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   C.buildFiles = function (project) {
     var files = [];
     files.push({ path: "pack.mcmeta", text: JSON.stringify(C.packMeta(project), null, 2) + "\n" });
-    Object.keys(project.entities || {}).forEach(function (id) {
-      if (!C.splitEntityId(id)) return;
-      files.push({
-        path: C.entityFilePath(id),
-        text: JSON.stringify(C.rulesToJson(project.entities[id], project.outputMode), null, 2) + "\n"
+    C.ruleFiles(project).forEach(function (entry) {
+      files.push({ path: C.entityFilePath(entry.entity), text: JSON.stringify(entry.rules, null, 2) + "\n" });
+    });
+    return files;
+  };
+
+  C.declaredEntities = function (fallbackId, rules) {
+    if (C.isArr(rules && rules.entities)) return rules.entities.slice();
+    if (typeof (rules && rules.entity) === "string") return [rules.entity];
+    return [fallbackId];
+  };
+
+  C.ruleFiles = function (project) {
+    var files = [];
+    Object.keys(project.entities || {}).forEach(function (sourceId) {
+      var rules = C.rulesToJson(project.entities[sourceId], project.outputMode);
+      var declared = C.declaredEntities(sourceId, rules);
+      declared.forEach(function (entity) {
+        if (!C.splitEntityId(entity)) return;
+        var output = C.clone(rules);
+        delete output.entity;
+        delete output.entities;
+        files.push({ entity: entity, rules: output });
       });
     });
     return files;
@@ -2675,7 +2809,8 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var notices = [];
     if (!C.isObj(json)) return { project: null, notices: [{ sev: "err", msg: "不是 JSON 对象。" }] };
     var entities = {};
-    if (C.isArr(json.entities)) {
+    if (C.isArr(json.entities) && ((json.entities.length === 0 && (json.app || json.format || json.name || json.packFormat != null || json.mcVersion || json.namespace))
+      || (json.entities.length > 0 && json.entities.every(function (entry) { return C.isObj(entry) && typeof entry.id === "string"; })))) {
       json.entities.forEach(function (entity) {
         if (C.isObj(entity) && typeof entity.id === "string") {
           entities[entity.id] = C.isObj(entity.rules) ? entity.rules : {};
@@ -2692,7 +2827,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       entities[json.entityId || "minecraft:zombie"] = json.spellMobRules;
     } else {
       // 也可能是直接一份 spell_casters 规则：有 goals / variants 之类的键
-      var looksLikeRules = ["goals", "variants", "onHurt", "onTarget", "onDeath", "onKill", "dropRules", "disableAttackGoals"].some(function (key) {
+      var looksLikeRules = ["goals", "variants", "onHurt", "onTarget", "onDeath", "onKill", "dropRules", "disableAttackGoals", "entity", "entities"].some(function (key) {
         return json[key] !== undefined;
       });
       if (!looksLikeRules) {
@@ -2745,7 +2880,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   var ID_RE = C.ID_RE;
 
   var CAST_KEYS = ["spell", "level", "cooldown", "priority", "range", "target", "castTime",
-    "checkInterval", "conditions", "interruptOnDamage", "cooldownGroup", "chance", "repeatOnCast"];
+    "checkInterval", "conditions", "interruptOnDamage", "cooldownGroup", "chance", "repeatOnCast", "weight"];
   var TARGET_KEYS = ["type", "positionMode", "sort", "lineOfSight", "relativeOffset", "placement", "filters",
     "entityTypes", "entityTags", "excludeTags", "excludeCasterTeam", "ignoreCreative",
     "minHealthPercent", "maxHealthPercent", "requireNoShield"];
@@ -2753,8 +2888,8 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     "minHealthPercent", "maxHealthPercent", "requireNoShield"];
   var PLACEMENT_KEYS = ["avoidFluid", "avoidLava"];
   var CONDITIONS_KEYS = ["healthBelow", "healthAbove", "minTargetDistance", "maxTargetDistance", "self", "target", "world"];
-  var CONDITIONS_TARGET_KEYS = ["minTargetDistance", "maxTargetDistance"];
-  var WORLD_KEYS = ["time", "timeOfDay", "weather", "moonPhase", "dimension", "difficulty", "minDay"];
+  var CONDITIONS_TARGET_KEYS = ["minTargetDistance", "maxTargetDistance", "isPlayer"];
+  var WORLD_KEYS = ["time", "timeOfDay", "weather", "moonPhase", "dimension", "difficulty", "minDay", "biome", "biomeTag", "structure"];
   var SELF_KEYS = ["onFire", "inWater", "inLava", "frozen", "healthBelow", "healthAbove"];
   var PHASE_KEYS = ["title", "subtitle", "sound", "bossBarColor", "bossBarName", "weather", "time",
     "knockback", "invulnerableTicks", "freezeTicks", "phaseTicks", "replay", "shake", "burst", "summon"];
@@ -2765,7 +2900,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   var DROP_KEYS = ["item", "lootTable", "min", "max", "count", "chance", "looting", "requirePlayerKill"];
   var SELECT_KEYS = ["name", "nameRegex", "tags", "healthBelow", "healthAbove", "tamed"];
   var SELECT_EXTRA = ["sticky", "bossBar", "learner", "adaptive", "disableAttackGoals"];
-  var ROOT_KEYS = ["variants", "goals", "onHurt", "onTarget", "onDeath", "onKill", "dropRules", "bossBar", "disableAttackGoals", "$schema"];
+  var ROOT_KEYS = ["variants", "goals", "onHurt", "onTarget", "onDeath", "onKill", "dropRules", "bossBar", "disableAttackGoals", "$schema", "entity", "entities"];
   var VARIANT_KEYS = ["select", "override", "sticky", "bossBar", "learner", "adaptive", "disableAttackGoals", "onPhase",
     "goals", "onHurt", "onTarget", "onDeath", "onKill", "dropRules"];
 
@@ -2975,6 +3110,12 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       } else {
         var ctarget = conditions.target;
         Object.keys(ctarget).forEach(function (key) {
+          if (key === "isPlayer") {
+            if (typeof ctarget.isPlayer !== "boolean") {
+              note("err", path + ".target.isPlayer", "isPlayer 必须是 true 或 false。", "写入 true 或 false，或删除该字段表示不限制。");
+            }
+            return;
+          }
           if (CONDITIONS_TARGET_KEYS.indexOf(key) >= 0) {
             if (!C.isNum(ctarget[key])) {
               note("err", path + ".target." + key, "必须是数字，否则整条施法被丢掉。");
@@ -3035,6 +3176,25 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
           note("warn", path + ".world.minDay", "负数没有意义，永远成立。");
         }
       }
+      ["biome", "biomeTag", "structure"].forEach(function (key) {
+        if (world[key] === undefined) return;
+        var values = asList(world[key]);
+        values.forEach(function (value, index) {
+          var field = path + ".world." + key + (C.isArr(world[key]) ? "[" + index + "]" : "");
+          if (typeof value !== "string" || !value.trim()) {
+            note("err", field, key + " 必须是非空字符串或字符串数组。", "填写一个注册 id，或用逗号分隔多个值。");
+            return;
+          }
+          var normalized = key === "biomeTag" ? value.replace(/^#/, "") : value;
+          if (key === "biome" && (data().BIOMES || []).indexOf(value) < 0) {
+            note("warn", field, "未知的内置 biome id；游戏仍可接受模组 id。", "例如 minecraft:plains。");
+          } else if (key === "biomeTag" && (data().BIOME_TAGS || []).indexOf(normalized) < 0) {
+            note("warn", field, "未知的内置 biomeTag；游戏仍可接受模组标签。", "例如 #is_forest。");
+          } else if (key === "structure" && (data().STRUCTURES || []).indexOf(value) < 0) {
+            note("warn", field, "未知的内置 structure id；游戏仍可接受模组 id。", "例如 minecraft:village_plains。");
+          }
+        });
+      });
     }
   }
 
@@ -3296,11 +3456,15 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     }
     unknownKeys(rule, DROP_RULE_KEYS, path, note);
     if (rule.select !== undefined) {
-      validateSelector(rule.select, path + ".select", note, ctx);
-      if (C.isObj(rule.select) && (rule.select.healthBelow != null || rule.select.healthAbove != null)) {
-        note("warn", path + ".select",
-          "掉落是在死亡事件里结算的，那时血量比例为 0：healthBelow 永远成立、healthAbove 永远不成立。",
-          "阶段专属掉落请写进 variants[i].dropRules。");
+      if (inVariant) {
+        validateSelector(rule.select, path + ".select", note, ctx);
+        if (C.isObj(rule.select) && (rule.select.healthBelow != null || rule.select.healthAbove != null)) {
+          note("warn", path + ".select",
+            "掉落是在死亡事件里结算的，那时血量比例为 0：healthBelow 永远成立、healthAbove 永远不成立。",
+            "阶段专属掉落请写进 variants[i].dropRules。");
+        }
+      } else {
+        validateDropSelector(rule.select, path + ".select", note);
       }
     }
     if (rule.chance !== undefined) {
@@ -3323,6 +3487,38 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     });
   }
 
+  function validateDropSelector(selector, path, note) {
+    if (!C.isObj(selector)) {
+      note("err", path, "掉落 select 必须是对象。省略或使用空对象表示所有生物。", "删除 select，或填写 name、nameRegex、tags。");
+      return;
+    }
+    Object.keys(selector).forEach(function (key) {
+      if (["name", "nameRegex", "tags"].indexOf(key) < 0 && key.charAt(0) !== "_") {
+        note("err", path + "." + key, "掉落 select 不支持这个字段，只按 name、nameRegex、tags 匹配。", "删除该字段。", "");
+      }
+    });
+    if (selector.name !== undefined && typeof selector.name !== "string") {
+      note("err", path + ".name", "必须是字符串。", "填写自定义名字，或删除该字段。");
+    }
+    if (selector.nameRegex !== undefined) {
+      if (typeof selector.nameRegex !== "string") {
+        note("err", path + ".nameRegex", "必须是字符串。", "填写 Java 正则表达式，或删除该字段。");
+      } else {
+        try { new RegExp(selector.nameRegex); }
+        catch (error) { note("err", path + ".nameRegex", "正则无法编译：" + error.message); }
+      }
+    }
+    if (selector.tags !== undefined) {
+      if (!C.isArr(selector.tags)) {
+        note("err", path + ".tags", "必须是字符串数组。", "例如 [\"boss\"]，或删除该字段。");
+      } else {
+        selector.tags.forEach(function (tag, index) {
+          if (typeof tag !== "string") note("err", path + ".tags[" + index + "]", "标签必须是字符串。");
+        });
+      }
+    }
+  }
+
   function validateCast(cast, path, note, ctx) {
     if (!C.isObj(cast)) {
       note("err", path, "施法条目必须是对象，否则整条被丢掉。");
@@ -3343,6 +3539,16 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         "在 ISS 配置里启用这个法术，或者换一个。");
     }
     checkNumbers(cast, ["level", "cooldown", "priority", "range", "castTime", "checkInterval", "chance"], path, note);
+    if (cast.weight !== undefined) {
+      if (!C.isNum(cast.weight) || Math.floor(cast.weight) !== cast.weight) {
+        note("err", path + ".weight", "weight 必须是 0..1000 的整数。", "填写 0、10 或 1000 之间的整数。");
+      } else if (cast.weight < 0 || cast.weight > 1000) {
+        note("err", path + ".weight", "weight 必须在 0..1000 之间。", "改为 0..1000 的整数。");
+      }
+    }
+    if (cast.weight !== undefined && cast.chance !== undefined) {
+      note("note", path + ".weight", "同时设置 chance 和 weight 时，先判几率，再进行加权选择。", "需要先通过概率门槛再按权重选择时保留两者。");
+    }
     checkBool(cast, "interruptOnDamage", path, note);
     checkBool(cast, "repeatOnCast", path, note);
     if (cast.cooldownGroup != null) {
@@ -3495,6 +3701,35 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       note("err", "", "实体 id 不合法，文件名没法用。");
     }
     unknownKeys(rules, ROOT_KEYS, "", note);
+    if (rules.entity !== undefined && typeof rules.entity !== "string") {
+      note("err", "entity", "entity 必须是字符串。", "填写一个实体 id，例如 minecraft:zombie。");
+    }
+    if (rules.entity !== undefined && rules.entities !== undefined) {
+      note("note", "entity", "同时设置了 entity 和 entities，导出按 entities 列表处理。", "保留 entity 声明一个实体，或 entities 声明多个实体。");
+    }
+    if (rules.entities !== undefined) {
+      if (!C.isArr(rules.entities)) note("err", "entities", "entities 必须是实体 id 数组。", "例如 [\"minecraft:zombie\"]。");
+      else if (!rules.entities.length) note("note", "entities", "entities 是空数组，因此不会导出实体规则文件。", "至少添加一个实体 id，或用 entity 声明一个实体。");
+      else {
+        var declaredSeen = {};
+        rules.entities.forEach(function (entity, index) {
+          if (typeof entity !== "string" || !C.splitEntityId(entity)) note("err", "entities[" + index + "]", "实体 id 不合法。", "使用带命名空间的 id，例如 minecraft:zombie。");
+          if (declaredSeen[entity]) note("note", "entities[" + index + "]", "实体声明重复。", "删除重复的实体 id。");
+          declaredSeen[entity] = true;
+        });
+      }
+    }
+    if (rules.entity !== undefined && typeof rules.entity === "string" && !C.splitEntityId(rules.entity)) {
+      note("err", "entity", "实体 id 不合法。", "使用带命名空间的 id，例如 minecraft:zombie。");
+    }
+    if (C.isArr(rules.entities) && context.entityId && rules.entity === undefined
+      && rules.entities.indexOf(context.entityId) < 0) {
+      note("note", "entities", "项目文件 id 未列在 entities 中，因此不会按此文件名导出。", "把文件名对应的实体 id 加入 entities，或用 entity 明确声明一个输出实体。");
+    }
+    if (context.entityId && rules.entity === undefined && rules.entities === undefined
+      && C.splitEntityId(context.entityId) && typeof rules.entity === "string" && rules.entity !== context.entityId) {
+      note("note", "entity", "Declared entity differs from the project key.", "Use entity to make the intended output ID explicit.");
+    }
     if (!isTriggerData(rules) && !C.isArr(rules.variants)) {
       note("warn", "", "根对象里没有任何规则，也没有 variants，这个文件会被直接忽略（解析器返回 null）。");
       return diags;
@@ -3851,13 +4086,15 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var spells = (ctx && ctx.spells) || data().SPELLS || [];
     var result = {
       casts: 0, goals: 0, triggers: 0, variants: 0, drops: 0, dropRules: 0,
-      spellCount: 0, schools: {}, castTypes: {}, unknownSpells: []
+      spellCount: 0, schools: {}, castTypes: {}, unknownSpells: [], weightedGoals: 0, weightSum: 0, worldConditions: 0
     };
     var seenSpells = {};
     var seenSchools = {};
     function tallyCast(cast) {
       if (!C.isObj(cast)) return;
       result.casts++;
+      if (C.isObj(cast.conditions) && C.isObj(cast.conditions.world)
+        && Object.keys(cast.conditions.world).length) result.worldConditions++;
       if (!cast.spell) return;
       var meta = C.spellMeta(cast.spell, spells);
       if (!meta) {
@@ -3878,7 +4115,13 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       if (!C.isObj(node)) return;
       if (C.isArr(node.goals)) {
         result.goals += node.goals.length;
-        node.goals.forEach(tallyCast);
+        node.goals.forEach(function (cast) {
+          if (C.isObj(cast) && C.isNum(cast.weight) && cast.weight > 0) {
+            result.weightedGoals++;
+            result.weightSum += cast.weight;
+          }
+          tallyCast(cast);
+        });
       }
       C.TRIGGERS.forEach(function (trigger) {
         if (C.isObj(node[trigger.key])) {
@@ -4161,7 +4404,9 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     statsScope: "entity",
     statsOpen: {},
     problems: [],
-    problemFilter: "all"
+    problemFilter: "all",
+    dropWarnings: {},
+    pendingImport: null
   };
 
   /* ---------------------------------------------------------------- 工具 */
@@ -4353,6 +4598,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   function entityJson(id) {
     var rules = state.project.entities[id] || {};
     var copy = clone(rules);
+    CORE.cleanDropSelects(copy);
     if (state.project.outputMode === "full") expandAll(copy);
     var cleaned = clean(copy);
     return cleaned || {};
@@ -4368,13 +4614,8 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var format = D.PACK_FORMATS[state.project.mcVersion] || 15;
     var meta = { pack: { pack_format: format, description: state.project.name || "SpellMob spells" } };
     files.push({ path: "pack.mcmeta", text: JSON.stringify(meta, null, 2) + "\n" });
-    Object.keys(state.project.entities).forEach(function (id) {
-      var split = splitEntityId(id);
-      if (!split) return;
-      files.push({
-        path: entityFilePath(id),
-        text: JSON.stringify(entityJson(id), null, 2) + "\n"
-      });
+    CORE.ruleFiles(state.project).forEach(function (entry) {
+      files.push({ path: entityFilePath(entry.entity), text: JSON.stringify(entry.rules, null, 2) + "\n" });
     });
     return files;
   }
@@ -4532,7 +4773,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     }) : allIds;
     $("#entity-count").textContent = query ? ids.length + " / " + allIds.length : String(allIds.length);
     if (!allIds.length) {
-      $("#entity-list").innerHTML = '<li class="empty">还没有实体，点“新建”建一个，或从示范模板开始。</li>';
+      $("#entity-list").innerHTML = '<li class="empty">还没有实体，点“新建”建一个。</li>';
       return;
     }
     if (!ids.length) {
@@ -4794,6 +5035,22 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       counts[problem.sev] = (counts[problem.sev] || 0) + 1;
     });
     $("#problem-count").textContent = String(state.problems.length);
+    var declared = CORE.ruleFiles({ entities: state.project.entities });
+    var fieldTotals = declared.reduce(function (total, entry) {
+      var stats = CORE.stats(entry.rules, { spells: D.SPELLS });
+      total.weightedGoals += stats.weightedGoals;
+      total.weightSum += stats.weightSum;
+      total.worldConditions += stats.worldConditions;
+      return total;
+    }, { weightedGoals: 0, weightSum: 0, worldConditions: 0 });
+    var fieldSummary = $("#validate-statistics");
+    if (fieldSummary) {
+      fieldSummary.innerHTML = '<div class="stats-grid">'
+        + statCard(fieldTotals.weightedGoals + " / " + fieldTotals.weightSum, "参与加权的条数 / 权重和")
+        + statCard(fieldTotals.worldConditions, "world 条件条数")
+        + statCard(declared.length, "声明实体数")
+        + '</div>';
+    }
 
     var filter = PROBLEM_FILTERS[state.problemFilter] || PROBLEM_FILTERS.all;
     var shown = [];
@@ -5111,6 +5368,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       + numField(path + "/castTime", "吟唱 castTime", c.castTime, D.CAST_DEFAULTS.castTime)
       + numField(path + "/checkInterval", "检查间隔 checkInterval", c.checkInterval, D.CAST_DEFAULTS.checkInterval, { min: 1, max: 200 })
       + numField(path + "/chance", "概率 chance", c.chance, D.CAST_DEFAULTS.chance, { min: 0, max: 1, step: 0.05 })
+      + numField(path + "/weight", "权重 weight（0 不参与）", c.weight, "", { min: 0, max: 1000, step: 1 })
       + textField(path + "/cooldownGroup", "冷却组 cooldownGroup", c.cooldownGroup, "可选，如 blaze_breath")
       + triField(path + "/repeatOnCast", "持续重跑 repeatOnCast", c.repeatOnCast, "重跑", "只放一次", "默认（重跑）")
       + triField(path + "/interruptOnDamage", "受伤打断", c.interruptOnDamage, "会打断", "不打断", "默认（不打断）")
@@ -5212,9 +5470,13 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       + textField(path + "/world/weather", "weather", csvText(world.weather), "rain, thunder", null, { type: "csv" })
       + textField(path + "/world/moonPhase", "moonPhase 0..7", csvText(world.moonPhase), "0（满月）", null, { type: "intcsv" })
       + textField(path + "/world/dimension", "dimension", csvText(world.dimension), "minecraft:the_nether", null, { type: "csv", wide: true })
+      + textField(path + "/world/biome", "biome", csvText(world.biome), "minecraft:plains", null, { type: "csvarr", wide: true })
+      + textField(path + "/world/biomeTag", "biomeTag（可省略 #）", csvText(world.biomeTag), "#is_forest", null, { type: "csvarr", wide: true })
+      + textField(path + "/world/structure", "structure", csvText(world.structure), "minecraft:village_plains", null, { type: "csvarr", wide: true })
       + textField(path + "/world/difficulty", "difficulty", csvText(world.difficulty), "normal, hard", null, { type: "csv" })
       + numField(path + "/world/minDay", "最少天数 minDay", world.minDay, "", { min: 0, placeholder: "默认 0" })
       + '</div>'
+      + '<div class="fields">' + triField(path + "/target/isPlayer", "目标是玩家 isPlayer", c.target && c.target.isPlayer, "玩家", "非玩家", "不限制") + '</div>'
       + '<p class="note">world 里出现不认识的键会直接报错，整条施法被丢掉；没有天空光照的维度（下界、末地）永远匹配不上 time。</p>';
     var condBadge = phase ? phase.text : (hasWorld ? "world" : "");
     return detailsOpen(path, "条件 conditions", condBadge, false) + body + '</div></details>';
@@ -5290,7 +5552,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var drops = isArr(r.drops) ? r.drops : [];
     var body = (inVariant
       ? '<p class="note">变体已经匹配过生物，这里的规则不需要 select。</p>'
-      : selectorHtml(r.select, path + "/select", "匹配生物 select（留空 = 任何生物）"))
+      : dropSelectorHtml(r.select, path + "/select"))
       + '<div class="fields">' + numField(path + "/chance", "整条概率 chance", r.chance, 1, { min: 0, max: 1, step: 0.05 }) + '</div>'
       + '<div class="group-title">drops</div>'
       + (drops.length ? drops.map(function (entry, index) { return dropEntryHtml(entry, path + "/drops/" + index); }).join("") : "")
@@ -5304,6 +5566,19 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       + '<span class="chip" title="按概率估算，不含抢夺附魔">期望 ' + (Math.round(expected * ruleChance * 100) / 100) + ' 件</span>'
       + '<button class="icon" data-act="del" data-path="' + esc(path) + '" title="删除这条规则">×</button></div>'
       + body + '</div>';
+  }
+
+  function dropSelectorHtml(selector, path) {
+    var s = isObj(selector) ? selector : {};
+    return '<div class="selector">'
+      + '<div class="group-title">匹配生物 select（可留空）</div>'
+      + '<div class="fields">'
+      + textField(path + "/name", "名字 name", s.name, "完全相等")
+      + textField(path + "/nameRegex", "正则 nameRegex", s.nameRegex, "^Boss")
+      + textField(path + "/tags", "标签 tags", csvText(s.tags), "boss, phase2", null, { type: "csvarr", wide: true })
+      + '</div>'
+      + '<p class="hint">留空 = 文件内所有生物都掉；掉落只在死亡时结算，只按身份匹配。</p>'
+      + '</div>';
   }
 
   function selectorHtml(selector, path, title) {
@@ -5468,7 +5743,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var id = state.selected;
     if (!id || !state.project.entities[id]) {
       host.innerHTML = '<div class="empty-editor"><h2>还没有选中实体</h2>'
-        + '<p>点左上角的“新建”建一个空白实体，或从里面的示范模板开始。</p></div>';
+        + '<p>点左上角的“新建”建一个空白实体，或选择模板开始。</p></div>';
       return;
     }
     var rules = state.project.entities[id];
@@ -5477,6 +5752,11 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var rootBar = typeof rules.bossBar === "boolean" ? rules.bossBar : null;
     host.innerHTML = entityHead(id, base)
       + sectionNav(hasVariants ? "bossbar" : "")
+      + '<div class="fields entity-declarations">'
+      + textField(base + "/entity", "声明实体 entity", rules.entity, "minecraft:zombie", null, { wide: true })
+      + textField(base + "/entities", "声明实体 entities", csvText(rules.entities), "minecraft:zombie, minecraft:husk", null, { type: "csvarr", wide: true })
+      + '<p class="hint">' + "entity 写单个 id；entities 用逗号分隔多个 id；两者都留空时按导出路径推断归属。" + '</p>'
+      + '</div>'
       // 有变体时血条由每条变体自己决定，根层这张卡会误导（它其实只是变体的默认值）
       + (hasVariants ? "" : card("bossbar", "血条 bossBar", "不写 = 跟随 presentation 配置", '<div class="fields">'
         + triField(base + "/bossBar", "bossBar", rules.bossBar, "强制开", "强制关", "跟随配置")
@@ -5589,6 +5869,11 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     if (!ids.length) return false;
     var normalized = CORE.normalizeProject(data.project);
     state.project = normalized.project;
+    state.dropWarnings = {};
+    Object.keys(state.project.entities).forEach(function (id) {
+      var warnings = CORE.cleanDropSelects(state.project.entities[id]);
+      if (warnings.length) state.dropWarnings[id] = warnings;
+    });
     var fallback = Object.keys(state.project.entities)[0] || null;
     state.selected = data.selected && state.project.entities[data.selected] ? data.selected : fallback;
     toast("已恢复上次没导出的编辑（" + new Date(data.savedAt).toLocaleString() + "）");
@@ -5985,7 +6270,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var totals = {
       entities: 0, casts: 0, goals: 0, triggers: 0, variants: 0,
       drops: 0, dropRules: 0, spellCount: 0, schools: {}, castTypes: {},
-      schoolSpells: {}, unknownSpells: [], expected: 0, entityList: []
+      schoolSpells: {}, unknownSpells: [], expected: 0, entityList: [], weightedGoals: 0, weightSum: 0, worldConditions: 0
     };
     var seen = {};
     pairs.forEach(function (pair) {
@@ -5999,6 +6284,9 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       totals.variants += one.variants;
       totals.drops += one.drops;
       totals.dropRules += one.dropRules;
+      totals.weightedGoals += one.weightedGoals;
+      totals.weightSum += one.weightSum;
+      totals.worldConditions += one.worldConditions;
       Object.keys(one.schools).forEach(function (school) {
         totals.schools[school] = (totals.schools[school] || 0) + one.schools[school];
       });
@@ -6114,16 +6402,16 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
 
   /** 整包统计。 */
   function packStats() {
-    return collectStats(Object.keys(state.project.entities).map(function (id) {
-      return { id: id, rules: state.project.entities[id] };
+    return collectStats(CORE.ruleFiles({ entities: state.project.entities }).map(function (entry) {
+      return { id: entry.entity, rules: entry.rules };
     }));
   }
 
   /** 单个实体的统计（统计页签默认看这个，跟着左边的选择走）。 */
   function entityStats(id) {
-    var rules = state.project.entities[id];
-    if (!rules) return null;
-    return collectStats([{ id: id, rules: rules }]);
+    var entry = CORE.ruleFiles({ entities: state.project.entities }).filter(function (item) { return item.entity === id; })[0];
+    if (!entry) return null;
+    return collectStats([{ id: id, rules: entry.rules }]);
   }
 
   function statCard(value, label, hint) {
@@ -6200,9 +6488,11 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     if (scope === "pack") {
       stats = packStats();
     } else {
-      current = state.selected && state.project.entities[state.selected]
-        ? state.selected
-        : (Object.keys(state.project.entities)[0] || null);
+      var selectedFileId = state.selected && state.project.entities[state.selected]
+        ? state.selected : (Object.keys(state.project.entities)[0] || null);
+      current = selectedFileId
+        ? CORE.declaredEntities(selectedFileId, state.project.entities[selectedFileId])[0]
+        : null;
       stats = current ? entityStats(current) : null;
     }
     var scopeBar = '<div class="stats-scope">'
@@ -6215,7 +6505,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       + '<span class="hint">' + (scope === "pack" ? "整个工程合计" : "只看当前选中的生物") + '</span>'
       + '</div>';
     if (!stats) {
-      return scopeBar + '<p class="hint">还没有实体。先在左边「新建」一个，或从里面的示范模板开始。</p>';
+      return scopeBar + '<p class="hint">还没有实体。先在左边「新建」一个。</p>';
     }
     var maxSchool = stats.schoolList.length ? stats.schoolList[0].count : 1;
     var schoolBars = stats.schoolList.map(function (entry) {
@@ -6337,6 +6627,8 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
 
     var cards = scope === "entity"
       ? statCard(stats.casts, "条施法", stats.goals + " 主动 · " + stats.triggers + " 触发")
+        + statCard(stats.weightedGoals + " / " + stats.weightSum, "参与加权的条数 / 权重和")
+        + statCard(stats.worldConditions, "world 条件条数")
         + statCard(stats.spellCount, "种法术")
         + statCard(stats.variants, "个变体")
         + statCard(stats.drops, "条掉落", stats.dropRules + " 条规则")
@@ -6344,6 +6636,8 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         + statCard(one.rootGoals + one.rootTriggers, "条根层", one.rootGoals + " 主动 · " + one.rootTriggers + " 触发")
       : statCard(stats.entities, "个实体")
         + statCard(stats.casts, "条施法", stats.goals + " 主动 · " + stats.triggers + " 触发")
+        + statCard(stats.weightedGoals + " / " + stats.weightSum, "参与加权的条数 / 权重和")
+        + statCard(stats.worldConditions, "world 条件条数")
         + statCard(stats.spellCount, "种法术")
         + statCard(stats.variants, "个变体")
         + statCard(stats.drops, "条掉落", stats.dropRules + " 条规则")
@@ -6427,7 +6721,10 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
 
   function simUpdate() {
     var out = $("#sim-out");
-    var ruleHost = state.project.entities[state.sim.id];
+    var sourceId = Object.keys(state.project.entities).filter(function (id) {
+      return CORE.declaredEntities(id, state.project.entities[id]).indexOf(state.sim.id) >= 0;
+    })[0];
+    var ruleHost = state.project.entities[sourceId];
     if (!out || !isObj(ruleHost)) return;
     var snapshot = {
       healthFraction: state.sim.fraction,
@@ -6452,6 +6749,13 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var data = CORE.effectiveRules(ruleHost, effective);
     var bossBar = CORE.bossBarFor(ruleHost, effective);
     var goals = isObj(data) && isArr(data.goals) ? data.goals : [];
+    var weighted = goals.reduce(function (summary, cast) {
+      if (isObj(cast) && CORE.isNum(cast.weight) && cast.weight > 0) {
+        summary.count++;
+        summary.sum += cast.weight;
+      }
+      return summary;
+    }, { count: 0, sum: 0 });
     var goalRows = goals.length
       ? goals.map(function (cast) {
         return '<li><code>' + esc(cast.spell || "(没填法术)") + '</code> '
@@ -6489,6 +6793,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       + '<div><span>原版攻击</span><b>' + (CORE.disableAttackGoalsFor(ruleHost, effective) ? "禁止" : "保留") + '</b></div>'
       + '</div>'
       + '<div class="group-title">这一阶段生效的主动施法</div>'
+      + '<p class="hint">当前 goals 权重：' + weighted.count + ' 条 / ' + weighted.sum + '</p>'
       + '<ul class="mini-list">' + goalRows + '</ul>'
       + '</div>'
       + '<table class="sim-table"><thead><tr><th>血量区间</th><th>生效变体</th><th>从满血掉下来</th></tr></thead>'
@@ -6603,14 +6908,14 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   function renderSim() {
     var body = $("#sim-body");
     if (!body) return;
-    var ids = Object.keys(state.project.entities);
+    var ids = CORE.ruleFiles({ entities: state.project.entities }).map(function (entry) { return entry.entity; });
     if (!ids.length) {
       state.sim = null;
-      body.innerHTML = '<p class="empty">还没有实体。先在左边「新建」一个，或从里面的示范模板开始。</p>';
+      body.innerHTML = '<p class="empty">还没有实体。先在左边「新建」一个。</p>';
       return;
     }
     var picked = state.sim && ids.indexOf(state.sim.id) >= 0 ? state.sim.id
-      : (state.selected && state.project.entities[state.selected] ? state.selected : ids[0]);
+      : (state.selected && ids.indexOf(state.selected) >= 0 ? state.selected : ids[0]);
     var select = body.querySelector("#sim-entity");
     if (!state.sim || !select || state.sim.id !== picked || select.options.length !== ids.length) {
       simPlayStop();
@@ -6640,6 +6945,9 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       + statCard(warns, "个警告", warns ? "不会拦住加载，但可能不是你想要的效果" : "没有警告")
       + '</div>'
       + '<table class="filetable"><thead><tr><th>文件</th><th>大小</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<h4>实体 → 文件</h4><ul class="mini-list">' + CORE.ruleFiles({ entities: state.project.entities }).map(function (entry) {
+        return '<li><code>' + esc(entry.entity) + '</code> → <code>' + esc(entityFilePath(entry.entity)) + '</code></li>';
+      }).join("") + '</ul>'
       + '<div class="modal-acts">'
       + '<button class="btn primary" data-act="confirm-export">下载 zip</button>'
       + '<button class="btn" data-act="modal-close">先改改</button>'
@@ -6792,7 +7100,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     if (!ids.length) {
       problems.push({
         sev: "warn", entity: null, where: "pack.mcmeta",
-        msg: "一个实体都没有，导出的 zip 里只有 pack.mcmeta。", hint: "点左侧「新建」，里面可以建空白实体或选示范模板。"
+        msg: "一个实体都没有，导出的 zip 里只有 pack.mcmeta。", hint: "点左侧「新建」创建空白实体或选择模板。"
       });
     }
 
@@ -6809,6 +7117,16 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
           fix: diag.fix || ""
         });
       });
+      (state.dropWarnings[id] || []).forEach(function (warning) {
+        problems.push({
+          sev: "warn",
+          entity: id,
+          path: warning.path,
+          where: file + " › " + warning.path,
+          msg: warning.msg,
+          hint: "旧字段已从规则中移除，当前导出不会包含它。"
+        });
+      });
     });
 
     state.problems = problems;
@@ -6817,10 +7135,13 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
 
   /* ------------------------------------------------------------ 交互动作 */
 
-  var TEMPLATES = {
-    phase: { title: "%s 进入新阶段", phaseTicks: 40, shake: { duration: 15, radius: 16 }, burst: { radius: 4, color: "auto" } },
-    summon: { entity: "minecraft:zombie", count: 2, radius: 3 }
-  };
+  function fieldNodeTemplate(key) {
+    if (key === "phase") {
+      return { title: "%s 进入新阶段", phaseTicks: 40, shake: { duration: 15, radius: 16 }, burst: { radius: 4, color: "auto" } };
+    }
+    if (key === "summon") return { entity: "minecraft:zombie", count: 2, radius: 3 };
+    return {};
+  }
 
   function openModal(title, body) {
     $("#modal-title").textContent = title;
@@ -6831,6 +7152,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   function closeModal() {
     $("#modal").hidden = true;
     $("#modal-body").innerHTML = "";
+    state.pendingImport = null;
   }
 
   function ensureArray(path) {
@@ -6843,6 +7165,12 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
   }
 
   function preparePath(path) {
+    var selectorMarker = "/select/";
+    var selectorIndex = path.indexOf(selectorMarker);
+    if (selectorIndex >= 0) {
+      var selectorPath = path.slice(0, selectorIndex + "/select".length);
+      if (!isObj(getNode(selectorPath))) setNode(selectorPath, {});
+    }
     var marker = "/target/";
     var index = path.indexOf(marker);
     if (index < 0) return;
@@ -6942,6 +7270,10 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       else rebuilt[id] = entities[id];
     });
     state.project.entities = rebuilt;
+    if (state.dropWarnings[oldId]) {
+      state.dropWarnings[newId] = state.dropWarnings[oldId];
+      delete state.dropWarnings[oldId];
+    }
     if (state.selected === oldId) state.selected = newId;
     state.open = {};
     renderAll();
@@ -6968,17 +7300,17 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       return '<div class="preset"><div class="preset-text"><b>' + esc(preset.title) + '</b>'
         + '<div class="hint">' + esc(preset.desc) + '</div>'
         + '<code>' + esc(preset.entity) + '</code></div>'
-        + '<button class="btn" data-act="use-preset" data-key="' + esc(preset.key) + '">用这个模板</button></div>';
+        + '<button class="btn" data-act="use-preset" data-key="' + esc(preset.key) + '">创建此模板</button></div>';
     }).join("");
     openModal("新建",
       '<label class="f"><span>实体 id</span>'
       + '<input id="new-entity-id" list="entity-id-list" placeholder="minecraft:zombie" spellcheck="false" autocomplete="off"></label>'
-      + '<p class="hint">不带命名空间时按 minecraft 处理；文件名就是 id 的路径部分。建空白实体就填 id 后点下面。</p>'
+      + '<p class="hint">不带命名空间时按 minecraft 处理。空白实体按上面的 id 创建。</p>'
       + '<div class="modal-acts"><button class="btn primary" data-act="confirm-add-entity">新建空白实体</button>'
       + '<button class="btn" data-act="modal-close">取消</button></div>'
       + (presets
-        ? '<div class="modal-sep"><span>或者从示范模板开始</span></div>'
-          + '<p class="hint">模板会直接创建对应的实体；同 id 已存在时会问你要不要覆盖。</p>'
+        ? '<div class="modal-sep"><span>模板</span></div>'
+          + '<p class="hint">选择模板会立即创建对应实体；同 id 已存在时可确认覆盖。</p>'
           + presets
         : ""));
     var input = $("#new-entity-id");
@@ -7014,6 +7346,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var id = state.selected;
     if (!id) return;
     delete state.project.entities[id];
+    delete state.dropWarnings[id];
     state.selected = Object.keys(state.project.entities)[0] || null;
     state.open = {};
     closeModal();
@@ -7031,6 +7364,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       serial++;
     }
     state.project.entities[candidate] = clone(state.project.entities[id]);
+    if (state.dropWarnings[id]) state.dropWarnings[candidate] = clone(state.dropWarnings[id]);
     state.selected = candidate;
     state.open = {};
     renderAll();
@@ -7058,13 +7392,16 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     openModal("打开工程",
       '<div class="pick-file" id="drop-zone">'
       + '<b>把文件拖到这里</b>'
-      + '<span class="hint">或者</span>'
-      + '<label class="btn primary" for="file-input">选择文件…</label>'
-      + '<input id="drop-input" class="sr-only" type="file" accept=".json,application/json">'
+      + '<span class="hint">可拖入多个 JSON 文件，也可拖入数据包文件夹中的 JSON</span>'
+      + '<div class="modal-acts">'
+      + '<label class="btn primary" for="file-input">选择多个 JSON 文件…</label>'
+      + '<label class="btn" for="folder-input">导入文件夹…</label>'
+      + '</div>'
+      + '<input id="folder-input" class="sr-only" type="file" webkitdirectory multiple accept=".json,application/json">'
       + '</div>'
       + '<ul class="mini-list">'
       + '<li><code>*.project.json</code> —— 本工具保存的工程；v1.0.0 的工程和 SpellMob Studio 的工程也能读</li>'
-      + '<li><code>zombie.json</code> —— 单个实体文件，文件名就是实体 id（放在 <code>data/&lt;ns&gt;/spell_casters/</code> 里的那种）</li>'
+      + '<li>支持 <code>data/&lt;ns&gt;/spell_casters/</code> 路径，也支持文件用 <code>entity</code> 或 <code>entities</code> 声明实体</li>'
       + '<li>zip 包不能直接导入，先解压再拿里面的 json</li>'
       + '</ul>');
     var zone = $("#drop-zone");
@@ -7077,14 +7414,13 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     zone.addEventListener("drop", function (event) {
       event.preventDefault();
       zone.classList.remove("over");
-      var file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-      if (file) readProjectFile(file);
+      var files = event.dataTransfer && event.dataTransfer.files;
+      if (files && files.length) readProjectFiles(files, true);
     });
-    var dropInput = $("#drop-input");
-    if (dropInput) {
-      dropInput.addEventListener("change", function () {
-        var file = this.files && this.files[0];
-        if (file) readProjectFile(file);
+    var folderInput = $("#folder-input");
+    if (folderInput) {
+      folderInput.addEventListener("change", function () {
+        if (this.files && this.files.length) readProjectFiles(this.files, false);
         this.value = "";
       });
     }
@@ -7097,14 +7433,26 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     return false;
   }
 
-  function readProjectFile(file) {
-    var reader = new FileReader();
-    reader.onload = function () {
+  function readFileText(file) {
+    return new Promise(function (resolve) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        resolve({ path: file.webkitRelativePath || file.name, text: String(reader.result) });
+      };
+      reader.onerror = function () {
+        resolve({ path: file.webkitRelativePath || file.name, error: "文件读取失败。" });
+      };
+      reader.readAsText(file, "utf-8");
+    });
+  }
+
+  function readProjectFiles(files, allowProject) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    Promise.all(list.map(readFileText)).then(function (documents) {
       closeModal();
-      importText(String(reader.result), file.name);
-    };
-    reader.onerror = function () { alert("读不了这个文件：" + file.name); };
-    reader.readAsText(file, "utf-8");
+      processImportDocuments(documents, allowProject === true);
+    });
   }
 
   function saveProject() {
@@ -7133,13 +7481,23 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       outputMode: data.outputMode === "full" ? "full" : "min",
       entities: {}
     };
+    state.dropWarnings = {};
     var entities = isObj(data.entities) ? data.entities : {};
     Object.keys(entities).forEach(function (id) {
-      if (isObj(entities[id])) state.project.entities[id] = entities[id];
+      if (!isObj(entities[id])) return;
+      var rules = clone(entities[id]);
+      var warnings = CORE.cleanDropSelects(rules);
+      state.project.entities[id] = rules;
+      if (warnings.length) state.dropWarnings[id] = warnings;
     });
     state.selected = Object.keys(state.project.entities)[0] || null;
     state.open = {};
     renderAll();
+  }
+
+  function loadImportedProject(data) {
+    var normalized = CORE.normalizeProject(data);
+    loadProject(normalized.project || data);
   }
 
   function importText(text, filename) {
@@ -7150,29 +7508,190 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       alert("不是合法 JSON：" + error.message);
       return;
     }
-    if (!isObj(data)) {
-      alert("看不懂这个 JSON。");
+    var parsed = CORE.parseRuleDocument(data, filename);
+    if (parsed.kind === "project") {
+      loadImportedProject(data);
       return;
     }
-    if (data.app === "spellmob-datapack-generator" || (isObj(data.entities) && data.format === 1)) {
-      loadProject(data);
+    if (parsed.kind === "skip") {
+      alert(parsed.category === "数据包元数据" ? "这是 pack.mcmeta，不是实体文件。" : parsed.reason);
       return;
     }
-    if (isObj(data.pack) && data.pack.pack_format != null) {
-      alert("这是 pack.mcmeta，不是实体文件。");
+    if (parsed.kind === "error") {
+      alert(parsed.reason);
       return;
     }
-    var base = String(filename || "").replace(/\.json$/i, "");
-    var split = splitEntityId(base);
-    if (!split) {
-      alert("文件名不是合法的实体 id，无法判断这是哪个生物的配置。");
+    beginImportRecords(parsed.records, { files: 1, skipped: [], failures: [], warnings: parsed.warnings || [] });
+  }
+
+  function processImportDocuments(documents, allowProject) {
+    var summary = { files: documents.length, skipped: [], failures: [], warnings: [] };
+    var records = [];
+    var projectDocument = null;
+    documents.forEach(function (documentEntry) {
+      var path = documentEntry.path || documentEntry.name || "（未命名文件）";
+      if (documentEntry.error) {
+        summary.failures.push({ path: path, reason: documentEntry.error });
+        return;
+      }
+      if (/^pack\.mcmeta$/i.test(path.slice(path.lastIndexOf("/") + 1))) {
+        summary.skipped.push({ path: path, category: "数据包元数据", reason: "pack.mcmeta 不是实体规则文件。" });
+        return;
+      }
+      if (!/\.json$/i.test(path)) {
+        summary.skipped.push({ path: path, category: "非 JSON 文件", reason: "只导入 JSON 文件。" });
+        return;
+      }
+      var json;
+      try {
+        json = JSON.parse(documentEntry.text);
+      } catch (error) {
+        summary.failures.push({ path: path, reason: "不是合法 JSON：" + error.message });
+        return;
+      }
+      var parsed = CORE.parseRuleDocument(json, path);
+      if (parsed.kind === "project") {
+        if (allowProject && documents.length === 1) projectDocument = json;
+        else summary.skipped.push({ path: path, category: "工程文件", reason: "批量导入时跳过工程文件。" });
+        return;
+      }
+      if (parsed.kind === "skip") {
+        summary.skipped.push({ path: path, category: parsed.category, reason: parsed.reason });
+        return;
+      }
+      if (parsed.kind === "error") {
+        summary.failures.push({ path: path, reason: parsed.reason });
+        return;
+      }
+      records = records.concat(parsed.records);
+      summary.warnings = summary.warnings.concat(parsed.warnings || []);
+    });
+    if (projectDocument) {
+      loadImportedProject(projectDocument);
       return;
     }
-    if (state.project.entities[split.full] && !confirm("覆盖已存在的 " + split.full + " 吗？")) return;
-    state.project.entities[split.full] = data;
-    state.selected = split.full;
-    state.open = {};
-    renderAll();
+    beginImportRecords(records, summary);
+  }
+
+  function beginImportRecords(records, summary) {
+    var incoming = {};
+    var order = [];
+    var overwritten = [];
+    records.forEach(function (record) {
+      if (!Object.prototype.hasOwnProperty.call(incoming, record.entity)) order.push(record.entity);
+      else overwritten.push({ id: record.entity, previous: incoming[record.entity].source, next: record.source, kind: "文件内重复" });
+      incoming[record.entity] = record;
+    });
+    var collisions = order.filter(function (id) { return Object.prototype.hasOwnProperty.call(state.project.entities, id); });
+    state.pendingImport = {
+      incoming: incoming,
+      order: order,
+      collisions: collisions,
+      overwritten: overwritten,
+      summary: summary
+    };
+    if (collisions.length) {
+      openModal("导入冲突 · " + collisions.length + " 个实体已存在",
+        '<p class="modal-note">选择如何处理当前工程里同 id 的实体。</p>'
+        + '<div class="modal-acts">'
+        + '<button class="btn primary" data-act="import-conflict" data-choice="overwrite">全部覆盖</button>'
+        + '<button class="btn" data-act="import-conflict" data-choice="skip">跳过已存在项</button>'
+        + '<button class="btn" data-act="import-conflict" data-choice="cancel">取消导入</button>'
+        + '</div>'
+        + '<details><summary>查看冲突实体</summary><ul class="mini-list">'
+        + collisions.map(function (id) { return '<li><code>' + esc(id) + '</code></li>'; }).join("")
+        + '</ul></details>');
+      return;
+    }
+    finishImportRecords("overwrite");
+  }
+
+  function finishImportRecords(choice) {
+    var batch = state.pendingImport;
+    state.pendingImport = null;
+    if (!batch || choice === "cancel") {
+      closeModal();
+      return;
+    }
+    var summary = batch.summary;
+    var imported = [];
+    var skippedIds = {};
+    var overwritten = batch.overwritten.slice();
+    batch.order.forEach(function (id) {
+      var collision = batch.collisions.indexOf(id) >= 0;
+      if (collision && choice === "skip") {
+        skippedIds[id] = true;
+        return;
+      }
+      if (collision) overwritten.push({ id: id, previous: "当前工程", next: batch.incoming[id].source, kind: "覆盖现有实体" });
+      var record = batch.incoming[id];
+      state.project.entities[id] = clone(record.rules);
+      if (record.warnings && record.warnings.length) state.dropWarnings[id] = clone(record.warnings);
+      else delete state.dropWarnings[id];
+      imported.push(id);
+    });
+    summary.imported = imported;
+    summary.overwritten = overwritten;
+    summary.skippedIds = Object.keys(skippedIds);
+    if (imported.length) {
+      state.selected = imported[0];
+      state.open = {};
+      closeModal();
+      renderAll();
+    } else {
+      closeModal();
+    }
+    showImportSummary(summary);
+  }
+
+  function showImportSummary(summary) {
+    var skipCounts = {};
+    (summary.skipped || []).forEach(function (entry) {
+      skipCounts[entry.category] = (skipCounts[entry.category] || 0) + 1;
+    });
+    if (summary.skippedIds && summary.skippedIds.length) skipCounts["已存在实体"] = summary.skippedIds.length;
+    var sections = [];
+    if (summary.imported && summary.imported.length) {
+      sections.push('<details><summary>成功实体</summary><ul class="mini-list">'
+        + summary.imported.map(function (id) { return '<li><code>' + esc(id) + '</code></li>'; }).join("") + '</ul></details>');
+    }
+    if (summary.overwritten && summary.overwritten.length) {
+      sections.push('<details><summary>被覆盖项</summary><ul class="mini-list">'
+        + summary.overwritten.map(function (entry) {
+          return '<li><code>' + esc(entry.id) + '</code> · ' + esc(entry.kind) + ' · ' + esc(entry.previous) + ' → ' + esc(entry.next) + '</li>';
+        }).join("") + '</ul></details>');
+    }
+    if (summary.skipped && summary.skipped.length || summary.skippedIds && summary.skippedIds.length) {
+      sections.push('<details><summary>跳过文件 · ' + Object.keys(skipCounts).map(function (key) {
+        return esc(key) + ' ' + skipCounts[key];
+      }).join("，") + '</summary><ul class="mini-list">'
+        + (summary.skipped || []).map(function (entry) {
+          return '<li><code>' + esc(entry.path) + '</code> · ' + esc(entry.category) + '：' + esc(entry.reason) + '</li>';
+        }).join("")
+        + (summary.skippedIds || []).map(function (id) { return '<li><code>' + esc(id) + '</code> · 已存在项按选择跳过</li>'; }).join("")
+        + '</ul></details>');
+    }
+    if (summary.warnings && summary.warnings.length) {
+      sections.push('<details><summary>迁移警告 · ' + summary.warnings.length + ' 条</summary><ul class="mini-list">'
+        + summary.warnings.map(function (warning) {
+          return '<li><code>' + esc(warning.source) + '</code> · <code>' + esc(warning.entity) + '.' + esc(warning.path) + '</code> ' + esc(warning.msg) + '</li>';
+        }).join("") + '</ul></details>');
+    }
+    if (summary.failures && summary.failures.length) {
+      sections.push('<details open><summary>失败文件 · ' + summary.failures.length + ' 个</summary><ul class="mini-list">'
+        + summary.failures.map(function (failure) {
+          return '<li><code>' + esc(failure.path) + '</code>：' + esc(failure.reason) + '</li>';
+        }).join("") + '</ul></details>');
+    }
+    openModal("导入结果",
+      '<div class="stats-grid">'
+      + statCard((summary.imported || []).length, "个成功实体")
+      + statCard((summary.skipped || []).length, "个跳过文件")
+      + statCard((summary.warnings || []).length, "条警告")
+      + statCard((summary.failures || []).length, "个失败文件")
+      + '</div>' + sections.join("")
+      + '<div class="modal-acts"><button class="btn" data-act="modal-close">完成</button>'
+      + '<button class="btn" data-act="show-import-check">打开检查面板</button></div>');
   }
 
   function onAction(name, el) {
@@ -7182,6 +7701,20 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         state.tab = el.getAttribute("data-tab");
         renderPanes();
         return;
+      case "language":
+        if (root.SMGEN.I18N) root.SMGEN.I18N.toggle();
+        return;
+      case "check-all": {
+        var firstError = validate().filter(function (problem) { return problem.sev === "err"; })[0];
+        state.tab = "problems";
+        renderPanes();
+        if (firstError) {
+          var errorIndex = state.problems.indexOf(firstError);
+          var errorRow = document.querySelector('#problem-list [data-i="' + errorIndex + '"]');
+          if (errorRow && errorRow.click) errorRow.click();
+        }
+        return;
+      }
       case "fold": {
         var key = el.getAttribute("data-key");
         var box = el.closest ? el.closest(".foldable") : null;
@@ -7204,6 +7737,12 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
       case "confirm-del-entity": doDelEntity(); return;
       case "dup-entity": dupEntity(); return;
       case "use-preset": usePreset(el.getAttribute("data-key")); return;
+      case "import-conflict": finishImportRecords(el.getAttribute("data-choice") || "cancel"); return;
+      case "show-import-check":
+        closeModal();
+        state.tab = "problems";
+        renderPanes();
+        return;
       case "open-project": openProjectDialog(); return;
       case "save-project": saveProject(); return;
       case "export-zip": exportZip(); return;
@@ -7267,7 +7806,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         state.open[foldKey("cast", path)] = true;
         renderAll();
         return;
-      case "set-node": setNode(path, clone(TEMPLATES[el.getAttribute("data-template")] || {})); renderAll(); return;
+      case "set-node": setNode(path, fieldNodeTemplate(el.getAttribute("data-template"))); renderAll(); return;
       case "undo": undo(); return;
       case "redo": redo(); return;
       case "sim-play": simPlayToggle(); return;
@@ -7582,6 +8121,14 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
         if (modal && !modal.hidden) { event.preventDefault(); closeModal(); }
         return;
       }
+      if (mod && key === "k") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          var entitySearch = $("#entity-search");
+          if (entitySearch) entitySearch.focus();
+        } else spellCatalogDialog();
+        return;
+      }
       if ((key === "enter" || key === " ") && !typing && event.target && event.target.getAttribute
         && KEY_ACTS[event.target.getAttribute("data-act")]) {
         event.preventDefault();
@@ -7610,9 +8157,8 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     var fileInput = $("#file-input");
     if (fileInput) {
       fileInput.addEventListener("change", function () {
-        var file = this.files && this.files[0];
-        if (!file) return;
-        readProjectFile(file);
+        if (!this.files || !this.files.length) return;
+        readProjectFiles(this.files, true);
         this.value = "";
       });
     }
@@ -7680,6 +8226,7 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
     entityFilePath: entityFilePath,
     loadProject: loadProject,
     importText: importText,
+    importBatchDocuments: function (documents) { processImportDocuments(documents, false); },
     renderAll: renderAll,
     renderJson: renderJson,
     jumpToSection: jumpToSection,
@@ -7693,6 +8240,115 @@ html[lang="en"] .ed-title .tag { flex: 0 0 auto; white-space: nowrap; }
 
 
 })(typeof window !== "undefined" ? window : globalThis, typeof document !== "undefined" ? document : {});
+
+</script>
+<script>
+(function (root, document) {
+  "use strict";
+  // dist 构建会把下一行的令牌替换成内联字典；开发入口（直接开 index.html）没有这份字典，
+  // 于是退化成空表，至少不能因为一个未定义全局把整页打成“页面脚本出错”。
+  var translations = {};
+  try { translations = {"猫":"Cat","鸡":"Chicken","牛":"Cow","驴":"Donkey","马":"Horse","骡":"Mule","猪":"Pig","羊":"Sheep","狼":"Wolf","添加":"Add","加一条施法":"Add a spell","添加变体":"Add variant","无":"None","加一条规则":"Add a rule","isPlayer 必须是 true 或 false。":"isPlayer must be true or false.","写入 true 或 false，或删除该字段表示不限制。":"Set true or false, or remove the field to leave it unrestricted.","数据包生成器":"Data Pack Generator","对齐SpellMob":"Aligned with SpellMob","的解析器":" parser","主动":"Goals","复制":"Duplicate","删除":"Delete","权重":"Weight","玩家":"Player","非玩家":"Non-player","不限制":"Any","不限制（默认）":"Any (default)","选择法术":"Choose spell","选法术":"Choose spell","切换语言":"Switch language","可选整数 0..1000。缺省不写，0 不参与加权；先进行 chance 判定，再按 weight 加权选择。":"Optional integer from 0 to 1000. Omit it for no weight, or use 0 to disable weighting. Chance is checked first, then weight is applied.","三态布尔：不写不限制，true 只匹配玩家，false 只匹配非玩家。":"Three states: omit for either target, true for players only, and false for non-players only.","生物群系注册 id 或字符串数组。未知内置 id 会提示，模组 id 仍可用。":"A biome registry ID or an array. Unknown built-in IDs show a warning. Modded IDs are accepted.","生物群系标签或数组，# 前缀可省略。":"A biome tag or an array. The # prefix is optional.","结构注册 id 或数组，例如 minecraft:village_plains。":"A structure registry ID or an array, such as minecraft:village_plains.","规则文件可声明一个 entity 字符串或 entities 数组。导出时每个实体拆成独立文件，文件名由实体 id 决定。":"A rule file can declare one entity string or an entities array. Export creates one file per entity ID.","SpellMob 数据包生成器":"SpellMob Data Pack Generator","撤销（Ctrl+Z）":"Undo (Ctrl+Z)","重做（Ctrl+Shift+Z）":"Redo (Ctrl+Shift+Z)","批量更改":"Batch changes","查看法术表，导入 /spellmob dump spells 的输出":"View spells and import /spellmob dump spells output","法术表":"Spells","打开工程":"Open project","存成 .project.json（Ctrl+S）":"Save as .project.json (Ctrl+S)","保存工程":"Save project","先看文件清单再下载（Ctrl+Shift+E）":"Review files before download (Ctrl+Shift+E)","导出 zip":"Export zip","数据包名":"Pack name","游戏版本":"Game version","输出":"Output","仅非默认字段":"Non-default fields only","补齐施法默认值":"Fill cast defaults","实体":"Entity","新建":"New","搜实体 id 或中文名（按 / 或 Ctrl+Shift+K）":"Search entity ID or name (/ or Ctrl+Shift+K)","导出按实体拆分文件；导入时单个 JSON 可声明多个实体。":"Export splits files by entity. A single JSON file can declare multiple entities for import.","撤销":"Undo","重做":"Redo","导出":"Export","检查 ":"Check ","统计":"Stats","模拟器":"Simulator","帮助":"Help","文件":"Files","查看":"View","法术":"Spell","目标":"Target","条件":"Conditions","关闭":"Close","诊断过滤":"Problem filters","全部":"All","错误 + 警告":"Errors + warnings","只看错误":"Errors only","weight 必须是 0..1000 的整数。":"Weight must be an integer from 0 to 1000.","weight 必须在 0..1000 之间。":"Weight must be between 0 and 1000.","同时设置 chance 和 weight 时，先判几率，再进行加权选择。":"When chance and weight are both set, chance is checked first, then weighted selection is applied.","填写 0、10 或 1000 之间的整数。":"Enter an integer from 0 to 1000, such as 10.","改为 0..1000 的整数。":"Set an integer from 0 to 1000.","需要先通过概率门槛再按权重选择时保留两者。":"Keep both when a probability gate should precede weighted selection.","entity 必须是字符串。":"entity must be a string.","填写一个实体 id，例如 minecraft:zombie。":"Enter an entity ID such as minecraft:zombie.","entities 必须是实体 id 数组。":"entities must be an array of entity IDs.","例如 [\"minecraft:zombie\"]。":"For example, [\"minecraft:zombie\"].","entities 是空数组，因此不会导出实体规则文件。":"entities is empty, so no entity rule files will be exported.","至少添加一个实体 id，或用 entity 声明一个实体。":"Add at least one entity ID or declare one with entity.","实体 id 不合法。":"Invalid entity ID.","使用带命名空间的 id，例如 minecraft:zombie。":"Use a namespaced ID such as minecraft:zombie.","实体声明重复。":"Duplicate entity declaration.","删除重复的实体 id。":"Remove duplicate entity IDs.","项目文件 id 未列在 entities 中，因此不会按此文件名导出。":"The project file ID is not in entities, so no file will be exported under that ID.","把文件名对应的实体 id 加入 entities，或用 entity 明确声明一个输出实体。":"Add the file ID to entities or declare one output explicitly with entity.","必须是非空字符串或字符串数组。":"Must be a non-empty string or an array of strings.","填写一个注册 id，或用逗号分隔多个值。":"Enter a registry ID or a comma-separated list.","未知的内置 biome id；游戏仍可接受模组 id。":"Unknown built-in biome ID. Modded IDs are accepted by the game.","例如 minecraft:plains。":"For example, minecraft:plains.","未知的内置 biomeTag；游戏仍可接受模组标签。":"Unknown built-in biome tag. Modded tags are accepted by the game.","例如 #is_forest。":"For example, #is_forest.","未知的内置 structure id；游戏仍可接受模组 id。":"Unknown built-in structure ID. Modded IDs are accepted by the game.","例如 minecraft:village_plains。":"For example, minecraft:village_plains.","weight 权重（0 不参与）":"Weight (0 disables weighted selection)","权重 weight（0 不参与）":"Weight (0 disables weighted selection)","biome":"Biome","biomeTag（可省略 #）":"Biome tag (the # prefix is optional)","structure":"Structure","目标是玩家 isPlayer":"Target is a player isPlayer","声明实体 entity":"Declared entity entity","声明实体 entities":"Declared entities entities","参与加权的条数 / 权重和":"Weighted goals / weight sum","world 条件条数":"World condition casts","声明实体数":"Declared entities","当前 goals 权重：":"Current goals weight:","实体 → 文件":"Entity to file","中文 / English":"中文 / English","检查":"Check","weight must be an integer from 0 to 1000.":"Weight must be an integer from 0 to 1000.","weight must be between 0 and 1000.":"Weight must be between 0 and 1000.","chance is rolled first, then weight is used for weighted selection.":"Chance is rolled first, then weight is used for weighted selection.","被伤害 onHurt":"Hurt onHurt","挨打时施放一次":"Cast once when hurt","锁定目标 onTarget":"Target acquired onTarget","拿到新攻击目标时":"When a new attack target is acquired","死亡 onDeath":"Death onDeath","死亡时强制施放，忽略吟唱":"Cast on death, ignoring cast time","击杀 onKill":"Kill onKill","击杀活体后由击杀者施放":"Cast by the killer after killing a living entity","还没填法术 id":"No spell id yet","不在内置列表里 —— 检查拼写，或该法术在 ISS 配置里被禁用":"Not in the built-in list — check the spelling, or the spell is disabled in the ISS config","（实体 id 不合法）":"(invalid entity id)","<li class=\"empty\">还没有实体，点“新建”建一个，或从示范模板开始。</li>":"<li class=\"empty\">No entities yet. Click \"New\" to create one, or pick a template.</li>","<li class=\"empty\">没有实体匹配“":"<li class=\"empty\">No entities match &quot;"," 主动":" active"," 变体":" variants"," 掉落":" drops"," 个错误\"></span>":" errors\"></span>"," 个警告\"></span>":" warnings\"></span>"," 条提示\"></span>":" notes\"></span>"," <span class=\"tag\">自定义</span>":" <span class=\"tag\">Custom</span>","// 左边选一个实体":"// Select an entity on the left","这个实体已经从工程里删掉了。":"This entity has been removed from the project.","这条诊断说的是整块配置，界面上没有单独的字段。":"This diagnostic refers to the whole configuration; there is no single field for it in the editor.","一键修复（":"Fix all (","把能自动修的 ":"Apply the "," 条一起改掉：":" safe fixes:","没有能自动修的问题":"No automatically fixable problems","<span class=\"sev err\">错误 ":"<span class=\"sev err\">Errors ","<span class=\"sev warn\">警告 ":"<span class=\"sev warn\">Warnings ","<span class=\"sev note\">提示 ":"<span class=\"sev note\">Notes ","<span class=\"sev ok\">全部通过</span>":"<span class=\"sev ok\">All clear</span>","<span class=\"hint\">已按过滤隐藏 ":"<span class=\"hint\">Hidden by filter: "," 条</span>":" notes</span>","<li class=\"empty\">没有发现问题，可以直接导出。</li>":"<li class=\"empty\">No problems found. You can export.</li>","<li class=\"empty\">当前过滤下没有诊断。切到「全部」看看。</li>":"<li class=\"empty\">No diagnostics under the current filter. Switch to \"All\" to see everything.</li>","\" tabindex=\"0\" role=\"button\" title=\"跳到中栏对应的字段\"":"\" tabindex=\"0\" role=\"button\" title=\"Jump to the matching field in the middle pane\"","<div class=\"jump-hint\">跳到这个字段 →</div>":"<div class=\"jump-hint\">Jump to this field →</div>","按阈值排序":"Sort by threshold","删掉无效 sticky":"Remove invalid sticky","写出默认值":"Write out default values","修复":"Fix","没有改需要改的地方。":"Nothing needed fixing.","已修复 ":"Fixed "," 处（":" issue(s) ("," 个实体）。可以 Ctrl+Z 撤销。":" entities). You can undo with Ctrl+Z.","<span class=\"tag def\">默认 ":"<span class=\"tag def\">Default "," 条":" entries","共 ":"Total ","<p class=\"empty\">没有匹配「":"<p class=\"empty\">No fields match &quot;","」的字段。试试英文键名，比如 cooldown、world、drops、variant。</p>":"&quot;. Try an English key name, such as cooldown, world, drops or variant.</p>","血条 bossBar":"Boss bar bossBar","行为 behavior":"Behavior","主动施法 goals":"Active spells","触发器":"Triggers","掉落 dropRules":"Drops","变体 variants":"Variants","<nav class=\"secnav\" aria-label=\"章节导航\">":"<nav class=\"secnav\" aria-label=\"Section navigation\">"," title=\"跳到「":" title=\"Jump to &quot;","」，并在右侧 JSON 里高亮这一段\">":"&quot; and highlight this section in the JSON pane\">","\" title=\"点击折叠 / 展开\">":"\" title=\"Click to collapse / expand\">","<span class=\"tag\">不在内置列表</span>":"<span class=\"tag\">Not in the built-in list</span>","<button class=\"btn mini\" data-act=\"dup-entity\">复制</button>":"<button class=\"btn mini\" data-act=\"dup-entity\">Duplicate</button>","<button class=\"btn mini danger\" data-act=\"del-entity\">删除</button>":"<button class=\"btn mini danger\" data-act=\"del-entity\">Delete</button>","本阶段 ":"This phase: ","等级 level":"Level","冷却 cooldown":"Cooldown","优先级 priority":"Priority","射程 range":"Range","吟唱 castTime":"Cast time castTime","检查间隔 checkInterval":"Check interval checkInterval","概率 chance":"Chance","冷却组 cooldownGroup":"Cooldown group cooldownGroup","可选，如 blaze_breath":"Optional, e.g. blaze_breath","持续重跑 repeatOnCast":"Repeat while active repeatOnCast","重跑":"Repeat","只放一次":"Cast once","默认（重跑）":"Default (repeat)","受伤打断":"Interrupt on damage","会打断":"Interrupts","不打断":"Does not interrupt","默认（不打断）":"Default (does not interrupt)","\" title=\"点击展开 / 收起这一条\">法术 spell <i class=\"chev\" aria-hidden=\"true\">▾</i></span>":"\" title=\"Click to expand / collapse this spell\">Spell <i class=\"chev\" aria-hidden=\"true\">▾</i></span>","\" title=\"从内置法术表里挑一个\">选法术</button>":"\" title=\"Pick a spell from the built-in list\">Choose spell</button>","\" title=\"删除这一条\">×</button>":"\" title=\"Remove this spell\">×</button>","类型 type":"Type","默认 ATTACK_TARGET":"Default ATTACK_TARGET","排序 sort":"Sort","默认 NEAREST":"Default NEAREST","瞄准 positionMode":"Aim positionMode","默认 RELATIVE":"Default RELATIVE","需要视线 lineOfSight":"Requires line of sight","需要":"Required","可以隔墙":"Can see through walls","默认（需要）":"Default (required)","偏移 relativeOffset":"Offset relativeOffset","<p class=\"hint\">positionMode 只决定法术“看向哪里”，施法起点永远是施法者本身。</p>":"<p class=\"hint\">positionMode only decides where the spell looks; the cast always starts from the caster itself.</p>"," 写在 target 层不会生效，解析器只读 filters 里的。</p>":" on the target object is ignored; the parser only reads filters.</p>","<div class=\"group-title\">过滤器 filters</div>":"<div class=\"group-title\">Filters</div>","entityTypes（任一命中）":"entityTypes (any match)","entityTags（任一命中）":"entityTags (any match)","excludeTags（命中即排除）":"excludeTags (match excludes)","目标血量 ≥":"Target health ≥","默认 0":"Default 0","目标血量 ≤":"Target health ≤","默认 1":"Default 1","排除同队":"Exclude same team","排除":"Exclude","不排除":"Do not exclude","默认（不排除）":"Default (do not exclude)","忽略创造":"Ignore creative","忽略":"Ignore","不忽略":"Do not ignore","默认（忽略）":"Default (ignore)","只选没举盾":"Only targets without a shield","要求没盾":"Require no shield","不管盾":"Ignore shields","默认（不管）":"Default (ignore)","<div class=\"group-title\">放置 placement</div>":"<div class=\"group-title\">Placement</div>","避开流体 avoidFluid":"Avoid fluid avoidFluid","避开":"Avoid","不管":"Do not care","避开岩浆 avoidLava":"Avoid lava avoidLava","目标 target":"Target","。血量区间由变体的 select 决定，这里不再提供 healthBelow / healthAbove；下面只做距离、环境和世界等额外限制。</p>":". The health range comes from the variant's select; healthBelow / healthAbove are no longer offered here. The fields below only add distance, environment and world restrictions.</p>","自己血量 ≤ healthBelow（绝对）":"Own health ≤ healthBelow (absolute)","默认 1（永远成立）":"Default 1 (always true)","自己血量 ≥ healthAbove（绝对）":"Own health ≥ healthAbove (absolute)","默认 0（永远成立）":"Default 0 (always true)","最近距离":"Minimum distance","最远距离":"Maximum distance","默认不限":"Default: no limit","<p class=\"note warn\">这个变体的施法里还有旧版写下的 conditions 血量（healthBelow / healthAbove）。控件已隐藏，导出时仍会原样保留；不需要的话可以删掉。":"<p class=\"note warn\">This variant's spells still contain legacy health conditions (healthBelow / healthAbove). The controls are hidden, but the values are kept in the export. Remove them if you do not need them.","\">删掉这两项</button></p>":"\">Remove these two</button></p>","<div class=\"group-title\">自身 self</div>":"<div class=\"group-title\">Self</div>","着火 onFire":"On fire onFire","要求着火":"Require on fire","要求没着火":"Require not on fire","任意":"Any","在水里 inWater":"In water inWater","要求在水里":"Require in water","要求不在水里":"Require not in water","在岩浆里 inLava":"In lava inLava","要求":"Require","不要求":"Do not require","冻结 frozen":"Frozen","要求冻结":"Require frozen","要求没冻结":"Require not frozen","<div class=\"group-title\">世界 world":"<div class=\"group-title\">World"," · 已设置":" · set","time（可多个）":"time (multiple allowed)","0（满月）":"0 (full moon)","最少天数 minDay":"Minimum days minDay","<p class=\"note\">world 里出现不认识的键会直接报错，整条施法被丢掉；没有天空光照的维度（下界、末地）永远匹配不上 time。</p>":"<p class=\"note\">An unknown key inside world is a hard error and drops the whole spell. Dimensions without sky light (the Nether, the End) never match time.</p>","条件 conditions":"Conditions","\" data-template=\"phase\">+ 加一段阶段演出 onPhase</button></div>":"\" data-template=\"phase\">+ Add phase effect onPhase</button></div>","标题 title（%s = 名字）":"Title (%s = name)","%s 进入狂暴":"%s goes berserk","副标题 subtitle":"Subtitle","第二阶段":"Phase 2","音效 sound":"Sound","血条标题 bossBarName":"Boss bar title bossBarName","可选":"Optional","血条颜色":"Boss bar color","不改":"Leave unchanged","天气 weather":"Weather","时间 time":"Time","击退 knockback":"Knockback","无敌 tick":"Invulnerable ticks","冻结 tick":"Freeze ticks","-1 = 跟随无敌":"-1 = follow invulnerable ticks","演出时长 phaseTicks":"Phase duration phaseTicks","允许重播 replay":"Allow replay","允许":"Allow","默认（只放一次）":"Default (play once)","<div class=\"group-title\">震屏 shake</div>":"<div class=\"group-title\">Shake</div>","时长 duration":"Duration","半径 radius":"Radius","<div class=\"group-title\">爆裂 burst</div>":"<div class=\"group-title\">Burst</div>","颜色 color":"Color","#ff8800 或 auto":"#ff8800 or auto","<div class=\"group-title\">召唤 summon</div>":"<div class=\"group-title\">Summon</div>","实体 entity":"Entity","数量 count":"Count","\">去掉召唤</button>":"\">Remove summon</button>","\" data-template=\"summon\">+ 加召唤</button>":"\" data-template=\"summon\">+ Add summon</button>","〈名字〉":"[name]","阶段演出 onPhase":"Phase effect onPhase","物品 item":"Item","战利品表 lootTable":"Loot table lootTable","固定数量 count":"Fixed count","用下面的 min/max":"Use min/max below","最少 min":"Minimum min","最多 max":"Maximum max","默认 = min":"Default = min","抢夺加成 looting":"Looting bonus","吃抢夺":"Use Looting","不吃抢夺":"Ignore Looting","不写 = 不吃抢夺":"Not set = ignores Looting","需玩家击杀":"Require player kill","只有玩家击杀":"Player kills only","任何死法":"Any death","不写 = 只有玩家击杀":"Not set = player kills only","\" title=\"删除这条掉落\">×</button>":"\" title=\"Remove this drop\">×</button>","<p class=\"hint\">item 与 lootTable 二选一，两个都写或都不写都会被丢掉。</p>":"<p class=\"hint\">Set either item or lootTable. If both or neither are set, the drop is discarded.</p>","<p class=\"note\">变体已经匹配过生物，这里的规则不需要 select。</p>":"<p class=\"note\">The variant has already matched the mob; rules here do not need select.</p>","匹配生物 select（留空 = 任何生物）":"Mob select (empty = any mob)","整条概率 chance":"Rule chance","\">+ 加一条掉落</button>":"\">+ Add a drop</button>","<div class=\"rule\"><div class=\"rule-head\"><span>掉落规则</span>":"<div class=\"rule\"><div class=\"rule-head\"><span>Drop rule</span>","<span class=\"chip\" title=\"按概率估算，不含抢夺附魔\">期望 ":"<span class=\"chip\" title=\"Estimated by chance, excluding Looting\">Expected "," 件</span>":" items</span>","\" title=\"删除这条规则\">×</button></div>":"\" title=\"Remove this rule\">×</button></div>","选择条件 select":"Selection select","名字 name":"Name","完全相等":"Exact match","正则 nameRegex":"Regex nameRegex","标签 tags":"Tags","血量 ≤ healthBelow":"Health ≤ healthBelow","如 0.5":"e.g. 0.5","血量 ≥ healthAbove":"Health ≥ healthAbove","如 0.1":"e.g. 0.1","驯服 tamed":"Tamed","只要已驯服":"Tamed only","只要未驯服":"Untamed only","<p class=\"hint\">至少要填 name / nameRegex / tags / healthBelow / healthAbove / tamed 之一，否则这条会被丢掉。</p>":"<p class=\"hint\">Set at least one of name / nameRegex / tags / healthBelow / healthAbove / tamed; otherwise this variant is discarded.</p>","缺条件":"Missing condition","个体变体":"Identity variant","第 ":"Phase "," 阶段":" Phase","个体 · ":"Individual · ","<div class=\"group-title\">阶段变体的旧掉落规则（已隐藏编辑器）</div>":"<div class=\"group-title\">Legacy phase-variant drop rules (editor hidden)</div>","<div class=\"note warn\">这个变体里还有旧版写下的 ":"<div class=\"note warn\">This variant still has "," 条掉落规则。它们只在死亡（血量 0%）瞬间、这个变体生效时结算，不是掉到这段血就掉；隐藏后仍会原样导出，不需要可以删掉。</div>":" legacy drop rules. They are rolled only at death (0% health), if this variant is active at that moment — not when health reaches this phase. They stay in the export unless removed.</div>","\">删掉这 ":"\">Remove these "," 条变体掉落</button>":" variant drops</button>","<div class=\"group-title\">变体自己的掉落</div>":"<div class=\"group-title\">This variant's drops</div>","<p class=\"hint\">只在生物死亡时结算；变体已经匹配过，不需要再写 select。</p>":"<p class=\"hint\">Rolled only when the mob dies; the variant has already matched, so select is not needed.</p>","\">+ 加一条变体掉落</button>":"\">+ Add a variant drop</button>","覆盖根层 override":"Override root","覆盖":"Override","合并（goals 拼接）":"Merge (goals are appended)","默认（覆盖）":"Default (override)","锁定 sticky":"Lock phase sticky","锁定阶段":"Lock phase","可回落":"Can fall back","默认（不锁定）":"Default (no lock)","强制开":"Force on","强制关":"Force off","跟随上层":"Follow parent","学卷轴法术 learner":"Learn scroll spells learner","不允许":"Not allowed","默认（不允许）":"Default (not allowed)","学玩家法术 adaptive":"Learn player spells adaptive","原版攻击 disableAttackGoals":"Vanilla attacks disableAttackGoals","禁止":"Disable","不禁止":"Do not disable","<div class=\"group-title\">变体自己的主动施法</div>":"<div class=\"group-title\">This variant's active spells</div>","<p class=\"hint\">血量区间由 select 决定（":"<p class=\"hint\">The health range comes from select (","）；下面每条施法里的条件只做距离 / 环境 / 世界等额外限制，不再重复设血量。</p>":"); the conditions on each spell below only add distance, environment or world limits, not another health check.</p>","\" title=\"点一下折叠 / 展开这个变体\">":"\" title=\"Click to collapse / expand this variant\">","\" title=\"上移（更靠前，优先级更高）\">↑</button>":"\" title=\"Move up (earlier, higher priority)\">↑</button>","\" title=\"下移（优先级更低）\">↓</button>":"\" title=\"Move down (lower priority)\">↓</button>","\" title=\"复制这个变体\">⧉</button>":"\" title=\"Duplicate this variant\">⧉</button>","\" title=\"删除这个变体\">×</button>":"\" title=\"Remove this variant\">×</button>","还没有选择条件":"No selection conditions yet","选择条件为空":"Selection is empty","\">+ 添加</button></div>":"\">+ Add</button></div>","<div class=\"group-title\">触发器（单个对象，变体没写时回落根层）</div><div class=\"triggers\">":"<div class=\"group-title\">Triggers (single objects; a variant that omits one falls back to the root)</div><div class=\"triggers\">","<div class=\"empty-editor\"><h2>还没有选中实体</h2>":"<div class=\"empty-editor\"><h2>No entity selected</h2>","<p>点左上角的“新建”建一个空白实体，或从里面的示范模板开始。</p></div>":"<p>Click \"New\" in the top-left corner to create a blank entity, or pick one of the templates.</p></div>","不写 = 跟随 presentation 配置":"Not set = follow the presentation config","跟随配置":"Follow config","默认 false：保留原版近战 / 远程攻击 goal":"Default false: keep vanilla melee / ranged attack goals","保留":"Keep","默认（保留）":"Default (keep)","</div><p class=\"hint\">true 只移除原版近战 / 远程攻击 goal（含僵尸、溺尸等子类），目标选择和本模组的施法都保留；变体里可以单独覆盖。</p>":"</div><p class=\"hint\">true removes only the vanilla melee / ranged attack goals (including zombie and drowned subclasses); target selection and this mod's spells stay. Variants can override it individually.</p>","按优先级和冷却，由 goal 选择器挑一条执行":"A goal selector picks one spell by priority and cooldown","onHurt / onTarget / onDeath / onKill 都是单个对象":"onHurt / onTarget / onDeath / onKill are single objects","死亡时结算，所有 select 匹配的规则都会投，不会互相替换":"Rolled on death; every rule whose select matches is rolled, not just one","<p class=\"hint\">有 ":"<p class=\"hint\">This mob has "," 条按血量划分的阶段变体，不显示掉落编辑：掉落只在死亡瞬间结算，配在阶段里会让人以为掉到这段血就掉东西。确实需要某个阶段死亡时额外掉落，导出后改 JSON 的 variants[i].dropRules。</p>":" health-based phase variants, so drop editing is hidden: drops are rolled only at death, and putting them on a phase makes it look like they drop at that health threshold. If a phase really needs extra death drops, export and edit variants[i].dropRules in the JSON.</p>","\">+ 加一条规则</button>":"\">+ Add a rule</button>","从上到下是匹配优先级，第一条命中即生效":"Top to bottom is match priority; the first match wins","<div class=\"variant-tools\"><span class=\"hint\">点标题可折叠单条。同一组（同样的 tags / 名字 / 驯服条件）里越靠前越深。</span>":"<div class=\"variant-tools\"><span class=\"hint\">Click a title to collapse a variant. Within one group (same tags / name / tamed condition), the earlier entry is the deeper phase.</span>","\">全部展开</button>":"\">Expand all</button>","\">全部收起</button></div>":"\">Collapse all</button></div>","<p class=\"hint\">根层 bossBar 设成了「":"<p class=\"hint\">The root bossBar is set to &quot;","开":"On","关":"Off","」；下面留「跟随上层」的变体会回落到它。</p>":"&quot;; variants left on &quot;Follow parent&quot; fall back to it.</p>","<p class=\"hint\">还没有变体。变体按顺序匹配，第一条命中即生效；同一个体要分阶段时，越深的阶段写越前面。</p>":"<p class=\"hint\">No variants yet. Variants match in order and the first match wins; when one mob has several phases, write the deepest phase first.</p>","<button class=\"btn ghost\" data-act=\"sort-variants\">同组按血量排序</button>":"<button class=\"btn ghost\" data-act=\"sort-variants\">Sort each group by health</button>","\">+ 添加变体</button>":"\">+ Add variant</button>","已恢复上次没导出的编辑（":"Restored unsaved edits (","<p class=\"empty\">没有匹配的法术。直接在上面那个输入框里手输 id 也行。</p>":"<p class=\"empty\">No matching spells. You can also type an id directly in the input above.</p>","选法术 · ":"Choose spell · "," 条内置":" built-in","<input id=\"picker-q\" class=\"picker-input\" placeholder=\"搜中文 / 英文 / id，回车选第一条\" spellcheck=\"false\" autocomplete=\"off\">":"<input id=\"picker-q\" class=\"picker-input\" placeholder=\"Search name / id; Enter picks the first result\" spellcheck=\"false\" autocomplete=\"off\">","<p class=\"hint\">列表来自 irons_spellbooks 1.20.1-3.16.3 的语言文件，只用来显示和检索，不校验注册表。别的模组的法术直接在编辑区手输 id。</p>":"<p class=\"hint\">The list comes from the irons_spellbooks 1.20.1-3.16.3 language files. It is for display and search only, not registry validation. For spells from other mods, type the id directly in the editor.</p>","法术设成 ":"Spell set to ","未知法术 ":"Unknown spell ","<div class=\"var-group\">主动 goals · ":"<div class=\"var-group\">Active goals · "," 条</div>":"</div>","<div class=\"var-group\">触发器 · ":"<div class=\"var-group\">Triggers · ","没有 select —— 解析器会丢掉这条变体":"No select — the parser will discard this variant","名字=":"name=","正则=/":"regex=/","已驯服":"Tamed","未驯服":"Untamed","select 里没有能命中的条件":"select has no condition that can match","不覆盖根层":"Does not override the root","阶段演出":"Phase effect","学卷轴":"Scroll learning","自适应":"Adaptive","变体#":"Variant #"," 施法 · ":" spells · "," 种法术":" spell types","没写施法":"No spells"," · 掉落 ":" · Drops "," 规则 / ":" rules / "," title=\"点击展开 / 收起这条变体的法术表\">":"\" title=\"Click to expand / collapse this variant's spell list\">","这条变体没写自己的施法 —— 它覆盖根层，所以命中后不施法。":"This variant defines no spells of its own and overrides the root: once matched, it casts nothing.","这条变体没写自己的施法 —— 它不覆盖根层，命中后沿用根层的施法。":"This variant defines no spells of its own and does not override the root: it inherits the root's spells."," title=\"只统计左边选中的这个生物，跟着选择变\">当前实体</button>":"\" title=\"Count only the mob selected on the left; follows the selection\">Current entity</button>"," title=\"整个工程合计\">整包</button>":"\" title=\"Counts for the whole project\">Whole pack</button>","整个工程合计":"Whole project","只看当前选中的生物":"Only the currently selected mob","<p class=\"hint\">还没有实体。先在左边「新建」一个，或从里面的示范模板开始。</p>":"<p class=\"hint\">No entities yet. Create one with \"New\" on the left, or pick a template.</p>","<p class=\"hint school-empty\">这一派还没有法术。</p>":"<p class=\"hint school-empty\">No spells in this school yet.</p>","\" title=\"点击展开 / 收起这一派的法术\">":"\" title=\"Click to expand / collapse this school's spells\">","</code> —— 不在内置列表里，确认拼写或确实是别的模组的法术</li>":"</code> — not in the built-in list; check the spelling or confirm it belongs to another mod</li>","<p class=\"hint\">没有未知法术。</p>":"<p class=\"hint\">No unknown spells.</p>"," aria-label=\"展开 / 收起明细\" title=\"展开 / 收起明细\">":" aria-label=\"Expand / collapse details\" title=\"Expand / collapse details\">"," 变体</span>":" variants</span>","<div class=\"ent-facts\">根层 主动 ":"<div class=\"ent-facts\">Root active "," · 触发 ":" · triggers "," 条 · 变体里 ":" · in variants "," 条 · 法术 ":" · spells "," 种 · 掉落 ":" types · drops "," 条 / ":" / "," 规则</div>":" rules</div>","<p class=\"hint var-empty\">没有变体 —— 所有阶段都用根层的规则。</p>":"<p class=\"hint var-empty\">No variants — every phase uses the root rules.</p>","<h4 class=\"sub-title\">生物与变体</h4>":"<h4 class=\"sub-title\">Mobs and variants</h4>"," placeholder=\"搜实体 id / 中文名 / 变体 tag，例如 wither、boss\" spellcheck=\"false\" autocomplete=\"off\">":" placeholder=\"Search entity id / name / variant tag, e.g. wither, boss\" spellcheck=\"false\" autocomplete=\"off\">","<p class=\"hint\" id=\"stats-empty\" hidden>没有匹配的生物或变体。":"<p class=\"hint\" id=\"stats-empty\" hidden>No matching mobs or variants.","可以搜实体 id（wither_skeleton）、中文名（骷髅）或变体 tag（boss）。</p>":"Search by entity id (wither_skeleton), display name (wither skeleton) or variant tag (boss).</p>","<h4 class=\"sub-title\">生物与变体</h4><p class=\"hint\">还没有实体。</p>":"<h4 class=\"sub-title\">Mobs and variants</h4><p class=\"hint\">No entities yet.</p>","<h4 class=\"sub-title\">根层 rules</h4>":"<h4 class=\"sub-title\">Root rules</h4>","<span class=\"var-idx\">根</span>":"<span class=\"var-idx\">Root</span>"," 主动 · ":" active · "," 触发</span>":" triggers</span>","<span class=\"var-meta\">没命中任何变体时用它 · 法术 ":"<span class=\"var-meta\">Used when no variant matches · spells "," 种</span>":" types</span>","根层没写施法。":"The root has no spells.","<h4 class=\"sub-title\">变体 variants</h4>":"<h4 class=\"sub-title\">Variants</h4>"," title=\"展开所有变体的法术表\">全部展开</button>":" title=\"Expand every variant's spell list\">Expand all</button>"," title=\"收起所有变体的法术表\">全部收起</button>":" title=\"Collapse every variant's spell list\">Collapse all</button>","<p class=\"hint\">这个生物没有变体 —— 所有阶段都用根层的规则。</p>":"<p class=\"hint\">This mob has no variants — every phase uses the root rules.</p>","条施法":" spells"," 触发":" triggers","种法术":" spell types","个变体":" variants","条掉落":" drops"," 条规则":" rules","平均掉落件数":"Average drops","含概率与抢夺之外的估算":"Estimate including chance, excluding Looting","条根层":" root entries","个实体":" entities","\" title=\"点击折叠 / 展开学派分布\">":"\" title=\"Click to collapse / expand the school breakdown\">","<i class=\"chev\" aria-hidden=\"true\">▾</i><span>学派分布</span>":"<i class=\"chev\" aria-hidden=\"true\">▾</i><span>School breakdown</span>"," 个学派 · 点某一派看法术</span>":" schools · click one to see its spells</span>","<p class=\"hint\">还没写施法条目。</p>":"<p class=\"hint\">No spell entries yet.</p>","<h4 class=\"sub-title\">施法类型</h4>":"<h4 class=\"sub-title\">Cast types</h4>","<span class=\"hint\">没有</span>":"<span class=\"hint\">None</span>","<h4 class=\"sub-title\">风险</h4>":"<h4 class=\"sub-title\">Risk</h4>","<h4 class=\"sub-title\">不在内置列表里的法术</h4>":"<h4 class=\"sub-title\">Spells outside the built-in list</h4>","命中 ":"Matched "," 实体 · ":" entities · ","(没填法术)":"(no spell)","<li class=\"hint\">这一阶段没有主动施法。</li>":"<li class=\"hint\">This phase has no active spells.</li>","物种默认":"Species default","变体 #":"Variant #","已锁定 #":"Locked #","未锁定":"Not locked","物种默认规则":"Species default rules","所有变体都没命中":"No variant matched","<div><span>血条 bossBar</span><b>":"<div><span>Boss bar bossBar</span><b>","跟随 presentation 配置":"Follow the presentation config","强制显示":"Force show","强制隐藏":"Force hide","<div><span>当前血量命中</span><b>":"<div><span>Current health match</span><b>","<div><span>从满血掉到这里会锁定</span><b>":"<div><span>Locked when health falls here</span><b>","不锁定":"Not locked","<div><span>原版攻击</span><b>":"<div><span>Vanilla attacks</span><b>","<div class=\"group-title\">这一阶段生效的主动施法</div>":"<div class=\"group-title\">Active spells in this phase</div>","<table class=\"sim-table\"><thead><tr><th>血量区间</th><th>生效变体</th><th>从满血掉下来</th></tr></thead>":"<table class=\"sim-table\"><thead><tr><th>Health range</th><th>Active variant</th><th>Locked from full health</th></tr></thead>","▶ 播放":"▶ Play","⏸ 暂停":"⏸ Pause","<label class=\"f\"><span>实体</span><select id=\"sim-entity\">":"<label class=\"f\"><span>Entity</span><select id=\"sim-entity\">","<label class=\"f\"><span>名字 name</span><input id=\"sim-name\" placeholder=\"留空 = 没有自定义名\" autocomplete=\"off\"></label>":"<label class=\"f\"><span>Name</span><input id=\"sim-name\" placeholder=\"Empty = no custom name\" autocomplete=\"off\"></label>","<label class=\"f\"><span>标签 tags</span><input id=\"sim-tags\" placeholder=\"boss, phase2\" autocomplete=\"off\"></label>":"<label class=\"f\"><span>Tags</span><input id=\"sim-tags\" placeholder=\"boss, phase2\" autocomplete=\"off\"></label>","<label class=\"f\"><span>驯服 tamed</span><select id=\"sim-tamed\"><option value=\"\">false</option><option value=\"1\">true</option></select></label>":"<label class=\"f\"><span>Tamed</span><select id=\"sim-tamed\"><option value=\"\">false</option><option value=\"1\">true</option></select></label>","<label class=\"f sim-hp\"><span>血量 <b id=\"sim-hp-label\">100%</b></span>":"<label class=\"f sim-hp\"><span>Health <b id=\"sim-hp-label\">100%</b></span>","<button class=\"btn mini\" id=\"sim-play\" data-act=\"sim-play\" title=\"从 100% 自动掉到 0%，每次阶段切换停一下\">▶ 播放</button>":"<button class=\"btn mini\" id=\"sim-play\" data-act=\"sim-play\" title=\"Drop automatically from 100% to 0%, pausing at each phase change\">▶ Play</button>","<p class=\"hint\">滑杆只看“当前血量命中哪一个”，不会保留历史。下面这张表按 SpellCasterRules.effectiveIndex 算从满血掉到 0% 的过程：相邻 5% 结果相同的已经合并成区间，只有生效变体或锁定状态变化时才另起一行。</p>":"<p class=\"hint\">The slider only looks at which variant matches the current health; it keeps no history. The table below follows SpellCasterRules.effectiveIndex from full health down to 0%: adjacent 5% steps with the same result are merged, and a new row starts only when the active variant or lock state changes.</p>","<p class=\"empty\">还没有实体。先在左边「新建」一个，或从里面的示范模板开始。</p>":"<p class=\"empty\">No entities yet. Create one with \"New\" on the left, or pick a template.</p>","导出预览 · ":"Export preview · ","个文件":" files","压缩后字节":"Compressed bytes","zip 用 STORE，不压缩":"The zip uses STORE (no compression)","个错误":" errors","带错误导出，游戏里会加载失败":"Exporting with errors; the pack will fail to load in game","没有错误":"No errors","个警告":" warnings","不会拦住加载，但可能不是你想要的效果":"Will not block loading, but may not be what you want","没有警告":"No warnings","<table class=\"filetable\"><thead><tr><th>文件</th><th>大小</th></tr></thead><tbody>":"<table class=\"filetable\"><thead><tr><th>File</th><th>Size</th></tr></thead><tbody>","<button class=\"btn primary\" data-act=\"confirm-export\">下载 zip</button>":"<button class=\"btn primary\" data-act=\"confirm-export\">Download zip</button>","<button class=\"btn\" data-act=\"modal-close\">先改改</button>":"<button class=\"btn\" data-act=\"modal-close\">Keep editing</button>","<p class=\"hint\">放进 world/datapacks，/reload 之后还要执行 /spellmob resync 才会重新读这些文件。</p>":"<p class=\"hint\">Put the zip in world/datapacks. After /reload you must also run /spellmob resync so these files are read again.</p>","已导出 ":"Exported "," 个文件，":" files, "," 字节）":" bytes)"," —— 还有 ":" — plus "," 个错误，这个包在游戏里会加载失败":" errors; this pack will fail to load in game","先建一个实体再批量更改。":"Create an entity before using batch changes.","批量更改 · ":"Batch changes · "," 个实体":" entities","<p class=\"modal-note\">所有操作都只改当前工程里的数据，改完可以用 Ctrl+Z 撤销。</p>":"<p class=\"modal-note\">Every action only changes data in the current project. You can undo with Ctrl+Z.</p>","<h4 class=\"sub-title\">给所有实体追加一条主动施法</h4>":"<h4 class=\"sub-title\">Add an active spell to every entity</h4>","<div class=\"batch-row\"><input id=\"batch-spell\" list=\"spell-ids\" placeholder=\"法术 id，例如 irons_spellbooks:fireball\" spellcheck=\"false\" autocomplete=\"off\">":"<div class=\"batch-row\"><input id=\"batch-spell\" list=\"spell-ids\" placeholder=\"Spell id, e.g. irons_spellbooks:fireball\" spellcheck=\"false\" autocomplete=\"off\">","<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"add-goal\">追加到 goals</button></div>":"<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"add-goal\">Append to goals</button></div>","<p class=\"hint\">输入框可以手输别的模组的法术 id，也可以从下拉里挑内置的。追加的是 level 1 / cooldown 100 / priority 2，加完单独调。</p>":"<p class=\"hint\">You can type a spell id from another mod or pick a built-in one. The new entry uses level 1 / cooldown 100 / priority 2; tune it afterwards.</p>","<h4 class=\"sub-title\">把所有施法条目的某个数值改成同一个值</h4>":"<h4 class=\"sub-title\">Set one numeric field on every spell entry</h4>","<div class=\"batch-row\"><span>cooldown</span><input id=\"batch-cooldown\" type=\"number\" placeholder=\"例如 100\" min=\"0\">":"<div class=\"batch-row\"><span>cooldown</span><input id=\"batch-cooldown\" type=\"number\" placeholder=\"e.g. 100\" min=\"0\">","<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"set-cooldown\">套用冷却</button></div>":"<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"set-cooldown\">Apply cooldown</button></div>","<div class=\"batch-row\"><span>chance</span><input id=\"batch-chance\" type=\"number\" placeholder=\"例如 0.5\" min=\"0\" max=\"1\" step=\"0.05\">":"<div class=\"batch-row\"><span>chance</span><input id=\"batch-chance\" type=\"number\" placeholder=\"e.g. 0.5\" min=\"0\" max=\"1\" step=\"0.05\">","<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"set-chance\">套用概率</button></div>":"<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"set-chance\">Apply chance</button></div>","<h4 class=\"sub-title\">批量替换法术 id</h4>":"<h4 class=\"sub-title\">Replace a spell id everywhere</h4>","<div class=\"batch-row\"><input id=\"batch-from\" placeholder=\"旧 id，例如 irons_spellbooks:fireball\">":"<div class=\"batch-row\"><input id=\"batch-from\" placeholder=\"Old id, e.g. irons_spellbooks:fireball\">","<input id=\"batch-to\" placeholder=\"新 id，例如 irons_spellbooks:meteor\">":"<input id=\"batch-to\" placeholder=\"New id, e.g. irons_spellbooks:meteor\">","<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"replace-spell\">替换</button></div>":"<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"replace-spell\">Replace</button></div>","<h4 class=\"sub-title\">给所有变体加 sticky</h4>":"<h4 class=\"sub-title\">Add sticky to every variant</h4>","<div class=\"batch-row\"><span>锁定阶段，掉血不退回</span>":"<div class=\"batch-row\"><span>Lock the phase; falling health does not revert it</span>","<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"sticky-variants\">全部加 sticky</button></div>":"<button class=\"btn\" data-act=\"apply-batch\" data-mode=\"sticky-variants\">Add sticky to all</button></div>","先填一个法术 id，再点「追加到 goals」。":"Enter a spell id first, then click Append to goals.","」不是 namespace:path 的形状，加进去游戏里会报 unknown spell。":"\" is not shaped like namespace:path; the game will report an unknown spell.","批量更改完成，改了 ":"Batch changes finished; "," 处（Ctrl+Z 可撤销）":" edits made (Ctrl+Z to undo)","没有匹配到的内容，什么都没改":"Nothing matched, so nothing changed","已按血量排序：同一组内最深的阶段在前":"Sorted by health: within each group, the deepest phase comes first","没填数据包名，导出时会用 my_spellmob_pack。":"No data pack name set; the export will use my_spellmob_pack.","一个实体都没有，导出的 zip 里只有 pack.mcmeta。":"There are no entities; the exported zip will contain only pack.mcmeta.","点左侧「新建」，里面可以建空白实体或选示范模板。":"Click \"New\" on the left to create a blank entity or pick a template.","%s 进入新阶段":"%s enters a new phase","已经有 ":"Already have "," 了。":".","\">用这个模板</button></div>":"\">Use this template</button></div>","<label class=\"f\"><span>实体 id</span>":"<label class=\"f\"><span>Entity id</span>","<p class=\"hint\">不带命名空间时按 minecraft 处理；文件名就是 id 的路径部分。建空白实体就填 id 后点下面。</p>":"<p class=\"hint\">Without a namespace, minecraft is assumed; the file name is the path part of the id. To create a blank entity, enter an id and click below.</p>","<div class=\"modal-acts\"><button class=\"btn primary\" data-act=\"confirm-add-entity\">新建空白实体</button>":"<div class=\"modal-acts\"><button class=\"btn primary\" data-act=\"confirm-add-entity\">Create blank entity</button>","<button class=\"btn\" data-act=\"modal-close\">取消</button></div>":"<button class=\"btn\" data-act=\"modal-close\">Cancel</button></div>","<div class=\"modal-sep\"><span>或者从示范模板开始</span></div>":"<div class=\"modal-sep\"><span>Or start from a template</span></div>","<p class=\"hint\">模板会直接创建对应的实体；同 id 已存在时会问你要不要覆盖。</p>":"<p class=\"hint\">A template creates the corresponding entity directly; if the same id already exists, you are asked whether to overwrite it.</p>","实体 id 不合法，例如 minecraft:zombie。":"Invalid entity id, e.g. minecraft:zombie.","删除实体":"Delete entity","<p>确定删除 <code>":"<p>Delete the entire file for <code>","</code> 的整个文件吗？</p>":"</code>?</p>","<div class=\"modal-acts\"><button class=\"btn danger\" data-act=\"confirm-del-entity\">删除</button>":"<div class=\"modal-acts\"><button class=\"btn danger\" data-act=\"confirm-del-entity\">Delete</button>"," 已经存在，要覆盖吗？":" already exists. Overwrite it?","<b>把文件拖到这里</b>":"<b>Drop a file here</b>","<span class=\"hint\">或者</span>":"<span class=\"hint\">or</span>","<label class=\"btn primary\" for=\"file-input\">选择文件…</label>":"<label class=\"btn primary\" for=\"file-input\">Choose file…</label>","<li><code>*.project.json</code> —— 本工具保存的工程；v1.0.0 的工程和 SpellMob Studio 的工程也能读</li>":"<li><code>*.project.json</code> — a project saved by this tool; v1.0.0 projects and SpellMob Studio projects also load</li>","<li><code>zombie.json</code> —— 单个实体文件，文件名就是实体 id（放在 <code>data/&lt;ns&gt;/spell_casters/</code> 里的那种）</li>":"<li><code>zombie.json</code> — a single entity file; the file name is the entity id (the kind found in <code>data/&lt;ns&gt;/spell_casters/</code>)</li>","<li>zip 包不能直接导入，先解压再拿里面的 json</li>":"<li>A zip cannot be imported directly; unzip it and load one of the JSON files.</li>","读不了这个文件：":"Cannot read this file: ","已保存工程 ":"Saved project "," 个实体）":" entities)","不是合法 JSON：":"Invalid JSON: ","看不懂这个 JSON。":"Unrecognized JSON.","这是 pack.mcmeta，不是实体文件。":"This is pack.mcmeta, not an entity file.","文件名不是合法的实体 id，无法判断这是哪个生物的配置。":"The file name is not a valid entity id, so the mob cannot be identified.","覆盖已存在的 ":"Overwrite the existing "," 吗？":"?","已删掉阶段变体里的掉落规则":"Removed drops from phase variants","已删掉施法条件里重复的血量设置":"Removed duplicate health conditions from spells","新变体按血量阈值插在第 ":"New variant inserted at "," 条（# ":" (# ","要导入文件，先点顶栏的「打开工程」，再把文件拖进那个框里。":"To import a file, click Open project in the top bar, then drop the file into that box.","未知错误":"Unknown error","页面脚本出错：":"Page script error: "," · 对齐SpellMob ":" · aligned with SpellMob "," 的解析器":" parser","不是 JSON 对象。":"is not a JSON object.","entities 里有一项没有 id，已跳过。":"An entry in entities has no id and was skipped.","这看起来是一份单独的规则文件，已作为 1 个实体导入。":"This looks like a standalone rules file; imported as 1 entity.","认不出这个文件：既没有 entities，也不像一份 spell_casters 规则。":"Unrecognized file: it has no entities and does not look like a spell_casters rules file.","这是一份单独的 spell_casters 规则文件，已作为 1 个实体导入（实体 id 请自己改）。":"This is a standalone spell_casters rules file; imported as 1 entity (change the entity id yourself)."," 不在已知版本里，已按 1.20.1 处理。":" is not a known version; treated as 1.20.1.","未知的输出模式 '":"Unknown output mode '","'，已按 min 处理。":"', treated as min.","文件里的 namespace '":"The namespace '","' 不会改写实体 id：本工具的目录名跟着实体 id 的命名空间走。":"' in the file will not rewrite entity ids: this tool's folder follows the entity id's namespace."," 只能是 ":" must be ","，现在是 '":", but is '","'，解析器会抛错并丢掉整条施法。":"'; the parser will throw and discard the whole spell."," 必须是 true / false，写成别的会让解析器抛错。":" must be true / false; any other value makes the parser throw."," 必须是整数，否则解析器抛错、整条施法被丢掉。":" must be an integer; otherwise the parser throws and discards the whole spell."," 必须是数字，否则解析器抛错、整条施法被丢掉。":" must be a number; otherwise the parser throws and discards the whole spell.","不认识的键 '":"Unknown key '","'，解析器会忽略它（只有以 _ 开头才算注释）。":"'; the parser ignores it (only keys starting with _ are comments).","未知的目标类型 '":"Unknown target type '","'，整条施法会被丢掉。":"'; the whole spell will be discarded.","target 必须是字符串或对象，否则整条施法被丢掉。":"target must be a string or an object; otherwise the whole spell is discarded.","写在 target 层不会生效——解析器只认 target.filters.":"Placed on the target object, this has no effect — the parser only reads target.filters.","，这一层会被解析器忽略。":"; this level is ignored by the parser.","把这一项挪进 filters 对象里。":"Move this entry into the filters object.","未知类型 '":"Unknown type '","'，整条施法被丢掉。":"'; the whole spell is discarded.","未知排序 '":"Unknown sort '","未知瞄准模式 '":"Unknown aim mode '","必须是数组，例如 [0, 0, 2]。":"must be an array, e.g. [0, 0, 2].","必须至少三个数字，现在只有 ":"must contain at least three numbers, but has "," 个，解析器会抛错。":"; the parser will throw.","补位必须是数字。":"Offset values must be numbers.","filters 必须是对象，否则整条施法被丢掉。":"filters must be an object; otherwise the whole spell is discarded.","必须是数组（写成单个字符串会抛错），整条施法被丢掉。":"must be an array (a single string throws); the whole spell is discarded.","id 不合法：'":"Invalid id: '","'。解析器对 filters.":"'. The parser runs ResourceLocation.tryParse on every id in filters."," 里每个 id 都做 ResourceLocation.tryParse，失败就丢掉整条施法。":" and discards the whole spell if one fails.","写成单个字符串也能读，但数组更清楚（这里不校验 id，标签名可以带 #）。":"A single string is also accepted, but an array is clearer (ids are not validated here; tags may start with #).","必须是 0..1 的小数，否则整条施法被丢掉。":"must be a number from 0..1; otherwise the whole spell is discarded.","超出 0..1，筛选条件会永远不成立。":"is outside 0..1, so the filter can never match.","minHealthPercent 大于 maxHealthPercent，永远选不到目标。":"minHealthPercent is greater than maxHealthPercent, so no target can ever match.","没写 ignoreCreative，默认是 true（忽略创造模式玩家）。":"ignoreCreative is not set, so it defaults to true (creative players are ignored).","placement 必须是对象，否则整条施法被丢掉。":"placement must be an object; otherwise the whole spell is discarded.","必须是 0..1 的小数。":"must be a number from 0..1.","target 层的 ":"The target-level "," 会覆盖 filters 里的同名键，优先于 filters。":" overrides the same key in filters and takes priority.","conditions 必须是对象，否则整条施法被丢掉。":"conditions must be an object; otherwise the whole spell is discarded.","healthBelow 小于 healthAbove，这两个条件永远不会同时成立。":"healthBelow is less than healthAbove, so these two conditions can never both be true.","minTargetDistance 大于 maxTargetDistance，条件永远不会成立。":"minTargetDistance is greater than maxTargetDistance, so the condition can never be true.","self 必须是对象，否则整条施法被丢掉。":"self must be an object; otherwise the whole spell is discarded.","self 里的这个键解析器不读，会被静默忽略（不会报错）。":"The parser does not read this key inside self and silently ignores it (no error).","没写顶层 ":"When top-level "," 时，self 里的这个值会被当作血量条件使用。":" is absent, the value inside self is used as the health condition.","conditions.target 必须是对象。":"conditions.target must be an object.","必须是数字，否则整条施法被丢掉。":"must be a number; otherwise the whole spell is discarded.","conditions.target 里解析器只读 minTargetDistance / maxTargetDistance，这个键不会被读，也不会报错。":"The parser only reads minTargetDistance / maxTargetDistance inside conditions.target; this key is ignored without an error.","world 必须是对象，否则整条施法被丢掉。":"world must be an object; otherwise the whole spell is discarded.","world 里出现未知键会直接抛错，整条施法被丢掉。":"An unknown key inside world throws immediately and discards the whole spell.","time 与 timeOfDay 都写了，解析器优先用 time。":"Both time and timeOfDay are set; the parser uses time.","月相必须是 0..7 的整数，现在是 ":"Moon phase must be an integer from 0..7, but is ","维度 id 不合法：'":"Invalid dimension id: '","'。解析器会抛 invalid dimension id，整条施法被丢掉。":"'. The parser throws invalid dimension id and discards the whole spell.","必须是整数。":"must be an integer.","负数没有意义，永远成立。":"A negative value is meaningless and always true.","onPhase 必须是对象，否则整条变体被丢掉。":"onPhase must be an object; otherwise the whole variant is discarded.","onPhase 里出现未知键会直接抛错，整条变体被丢掉（PhaseEffect 的白名单比普通字段严格）。":"An unknown key inside onPhase throws immediately and discards the whole variant (PhaseEffect's whitelist is stricter than normal fields).","只能是 ":"must be ","（大小写不敏感），否则整条变体被丢掉。":" (case-insensitive); otherwise the whole variant is discarded.","必须是字符串：解析器用 optString，类型不对会抛错、整条变体被丢掉。":"must be a string: the parser uses optString, and a wrong type throws and discards the whole variant.","声音 id 不合法：'":"Invalid sound id: '","'，解析器会抛 invalid sound id。":"'; the parser throws invalid sound id.","会被 clamp 到 0..16。":"will be clamped to 0..16.","会被 clamp 到 10..1200。":"will be clamped to 10..1200.","会被 clamp 到 0..1200。":"will be clamped to 0..1200.","负数表示跟随 invulnerableTicks（默认 -1）。":"A negative value follows invulnerableTicks (default -1).","shake 必须是对象，否则整条变体被丢掉。":"shake must be an object; otherwise the whole variant is discarded.","会被 clamp 到 1..200。":"will be clamped to 1..200.","会被 clamp 到 1..64。":"will be clamped to 1..64.","burst 必须是对象，否则整条变体被丢掉。":"burst must be an object; otherwise the whole variant is discarded.","会被 clamp 到 1..16。":"will be clamped to 1..16.","color 与 colour 都写了，读取顺序是先 color 再 colour。":"Both color and colour are set; color is read first, then colour.","颜色要用字符串（\"auto\" 或 #RRGGBB），否则整条变体被丢掉。":"Colors must be strings (\"auto\" or #RRGGBB); otherwise the whole variant is discarded.","不是 auto 也不是 #RRGGBB，粒子颜色可能不按预期显示。":"is neither auto nor #RRGGBB; the particle color may not display as expected.","summon 必须是对象，否则整条变体被丢掉。":"summon must be an object; otherwise the whole variant is discarded.","缺少实体 id：解析器必填，缺了整条变体被丢掉。":"Missing entity id: it is required, and without it the whole variant is discarded.","实体 id 必须是字符串。":"Entity id must be a string.","实体 id 不合法：'":"Invalid entity id: '","必须是数组，否则整条变体被丢掉。":"must be an array; otherwise the whole variant is discarded.","标签必须是字符串。":"Tags must be strings.","缺少 select 对象，整条变体会被丢掉（变体必须能被某个条件选中）。":"Missing the select object; the whole variant is discarded (a variant must be selectable by some condition).","select 必须是对象，否则整条变体被丢掉。":"select must be an object; otherwise the whole variant is discarded.","'，解析器会忽略它。":"'; the parser ignores it.","至少要填 name / nameRegex / tags / healthBelow / healthAbove / tamed 之一，否则整条变体被丢掉。":"Set at least one of name / nameRegex / tags / healthBelow / healthAbove / tamed; otherwise the whole variant is discarded.","必须是字符串，否则整条变体被丢掉。":"must be a string; otherwise the whole variant is discarded.","必须是字符串数组（写成单个字符串会抛错），整条变体被丢掉。":"must be an array of strings (a single string throws); the whole variant is discarded.","标签必须是字符串，数字/对象都会让整条变体被丢掉。":"Tags must be strings; numbers or objects discard the whole variant.","必须是布尔值，否则整条变体被丢掉。":"must be a boolean; otherwise the whole variant is discarded.","必须是 0..1 的数字，否则整条变体被丢掉。":"must be a number from 0..1; otherwise the whole variant is discarded.","会被悄悄夹到 0..1，写 ":"will be silently clamped to 0..1; writing "," 等于写 ":" is the same as writing ","healthBelow 必须大于 healthAbove，否则解析器抛错、整条变体被丢掉。":"healthBelow must be greater than healthAbove; otherwise the parser throws and discards the whole variant.","正则无法编译：":"Regex does not compile: ","（整条变体被丢掉）":"(the whole variant is discarded)","掉落项必须是对象，否则这一项被跳过。":"A drop entry must be an object; otherwise this entry is skipped.","item 与 lootTable 必须有一个，否则这一项被跳过。":"Exactly one of item or lootTable is required; otherwise this entry is skipped.","item 与 lootTable 只能写一个——两个都写会抛错，这一项被跳过（不是只取 item）。":"item and lootTable are mutually exclusive — setting both throws and skips this entry (it does not just use item).","物品 id 不合法：'":"Invalid item id: '","'，这一项被跳过。":"'; this entry is skipped.","战利品表 id 不合法：'":"Invalid loot table id: '","必须是 0..1 的数字，否则这一项被跳过。":"must be a number from 0..1; otherwise this entry is skipped.","会被 clamp 到 0..1。":"will be clamped to 0..1.","没写就是 true：非玩家击杀不掉落。刷怪笼农场会因此什么都不掉。":"Not set means true: non-player kills drop nothing. Spawner farms will therefore drop nothing.","必须是 >= 1 的整数，否则这一项被跳过。":"must be an integer >= 1; otherwise this entry is skipped.","写了 count 时 min / max 会被忽略。":"When count is set, min / max are ignored.","必须是整数，否则这一项被跳过。":"must be an integer; otherwise this entry is skipped.","必须 >= 1（0 会让这一项被跳过）。":"must be >= 1 (0 skips this entry).","max 不能小于 min，否则这一项被跳过（不是自动夹取）。":"max cannot be less than min; otherwise this entry is skipped (it is not clamped).","掉落规则必须是对象，否则整条规则被丢掉。":"A drop rule must be an object; otherwise the whole rule is discarded.","掉落是在死亡事件里结算的，那时血量比例为 0：healthBelow 永远成立、healthAbove 永远不成立。":"Drops are resolved in the death event, where health is 0: healthBelow is always true and healthAbove is always false.","阶段专属掉落请写进 variants[i].dropRules。":"Put phase-specific drops in variants[i].dropRules.","必须是数字，否则整条规则被丢掉。":"must be a number; otherwise the whole rule is discarded.","必须有 drops 数组，否则整条规则被丢掉。":"must have a drops array; otherwise the whole rule is discarded.","空数组：解析器会报 drops has no usable entries 并丢掉整条规则。":"Empty array: the parser reports drops has no usable entries and discards the whole rule.","施法条目必须是对象，否则整条被丢掉。":"A spell entry must be an object; otherwise the whole entry is discarded.","缺少 spell，这条会被丢掉。":"Missing spell; this entry is discarded.","法术 id 不合法：'":"Invalid spell id: '","不在内置的 ":"is not one of the "," 个法术里。拼错、或该法术在 ISS 配置里被禁用，都会让整条失效。":" built-in spells. A typo, or a spell disabled in the ISS config, makes the whole entry fail.","只能是 1–32 个 a-z 0-9 _ . - 字符，否则整条被丢掉。":"must be 1–32 characters from a-z 0-9 _ . -; otherwise the whole entry is discarded.","改成小写字母与数字，例如 blaze_breath、phase_2。":"Use lowercase letters and digits, e.g. blaze_breath, phase_2.","下限是 1。":"The minimum is 1.","会被 clamp 到 0..9。":"will be clamped to 0..9.","clamp 到 1..该法术上限（最高 10）。":"clamped to 1..the spell's max level (at most 10).","-1 表示用 ISS 自己的吟唱时间。":"-1 uses ISS's own cast time.","-1 表示用 ISS 自己的冷却。":"-1 uses ISS's own cooldown.","变体必须是对象，否则解析器会跳过它（不会让整份文件失败）。":"A variant must be an object; otherwise the parser skips it (the whole file does not fail).","goals 必须是数组，否则整条变体被丢掉。":"goals must be an array; otherwise the whole variant is discarded.","触发器必须是对象，否则整条变体被丢掉。":"A trigger must be an object; otherwise the whole variant is discarded.","dropRules 必须是数组，否则整条变体被丢掉。":"dropRules must be an array; otherwise the whole variant is discarded.","override 默认是 true，但这个变体一条规则都没写：一旦命中，这个生物会变成不会施法的空壳。":"override defaults to true, but this variant defines no rules: once matched, the mob becomes an empty shell that casts nothing.","要么补上 goals / 触发器 / dropRules，要么写 \"override\": false 让它继承物种默认规则。":"Either add goals / triggers / dropRules, or set \"override\": false to inherit the species default rules.","sticky + override:false：阶段会锁住，但规则还是物种默认的。":"sticky + override:false: the phase locks, but the rules stay on the species default.","阶段顺序反了：下标越小代表越深的阶段，血量阈值必须随下标递增。":"Phase order is reversed: a smaller index means a deeper phase, so health thresholds must increase with the index.","现在前一条是 ":"The previous entry is ","、这一条是 ":" and this one is ","，血量掉到 ":"; when health falls below "," 以下时两条都命中，解析器只会取更小的下标，":", both match, and the parser takes the smaller index,","于是永远停在前一条——更深的那条阶段再也进不去。":"so it always stays on the previous entry — the deeper phase can never be reached.","把阈值小的写在前面（按 healthBelow 从小到大），或点「按阈值排序」自动排。":"Put the smaller threshold first (ascending healthBelow), or click Sort by threshold.","文件内容必须是 JSON 对象。":"The file content must be a JSON object.","实体 id 不合法，文件名没法用。":"Invalid entity id; the file name cannot be used.","根对象里没有任何规则，也没有 variants，这个文件会被直接忽略（解析器返回 null）。":"The root object has no rules and no variants; this file is ignored (the parser returns null).","根层 bossBar 必须是 true / false（或干脆不写：不写=跟随 presentation 配置）。":"The root bossBar must be true / false (or omitted: omitted means follow the presentation config).","根层 disableAttackGoals 必须是 true / false；不写就是 false（保留原版近战 / 远程攻击 goal）。":"The root disableAttackGoals must be true / false; omitted means false (keep vanilla melee / ranged attack goals).","variants 必须是数组，否则整份文件加载失败。":"variants must be an array; otherwise the whole file fails to load.","最后一条也写了 sticky，但锁定只能朝更小的索引移动，写在这里不会生效。":"The last entry also sets sticky, but locking only moves toward smaller indexes, so it has no effect there.","删掉这条 sticky（不写和写 false 一样）。":"Remove this sticky (omitting it is the same as false).","每条都写了 sticky：阶段只会单向锁定，不会退回。":"Every entry sets sticky: phases only lock forward and never revert.","goals 必须是数组，否则整份文件加载失败。":"goals must be an array; otherwise the whole file fails to load.","触发器必须是单个 cast 对象，数组会抛错、整份文件加载失败。":"A trigger must be a single cast object; an array throws and the whole file fails to load.","dropRules 必须是数组，否则整份文件加载失败。":"dropRules must be an array; otherwise the whole file fails to load.","只有 variants，没有物种默认规则：变体没命中时这个生物不会施法（这是合法的写法）。":"Only variants, no species default rules: when no variant matches, this mob casts nothing (this is valid).","没写就是 true":"Not set means true","这个文件里有 ":"This file has "," 条掉落没写 requirePlayerKill，全部按 true 处理：非玩家击杀不掉落。":" drop entries without requirePlayerKill; all are treated as true: non-player kills drop nothing.","这条掉落没写 requirePlayerKill，默认 true：非玩家击杀不掉落。":"This drop entry has no requirePlayerKill and defaults to true: non-player kills drop nothing.","刷怪笼农场想掉东西就显式写 false；点一键修复只是把默认值写出来，行为不变。":"To make spawner farms drop items, set it to false explicitly; Fix all only writes the default out and does not change behavior.","当前攻击目标":"Current attack target","v1 遗留别名，同 ATTACK_TARGET":"Legacy v1 alias for ATTACK_TARGET","最后伤害来源":"Last damage source","最近一个正在追杀施法者的生物":"The nearest mob currently hunting the caster","最近的玩家或不同阵营的怪物":"The nearest player or mob from another faction","最近的亡灵":"Nearest undead","最近的节肢动物":"Nearest arthropod","最近的动物":"Nearest animal","最近的怪物":"Nearest monster","最近的玩家（忽略创造/旁观）":"Nearest player (ignores creative/spectator)","已驯服生物的主人":"Owner of a tamed mob","最近的同类或同队生物":"Nearest mob of the same type or team","施法者自己":"The caster itself","周围的随机敌对生物":"Random hostile mob nearby","不锁实体，只瞄一个位置":"Does not lock an entity; aims at a position only","最近（默认）":"Nearest (default)","最远（仍在射程内）":"Farthest (still in range)","血量最低":"Lowest health","血量最高":"Highest health","随机":"Random","施法者位置 + relativeOffset（默认）":"Caster position + relativeOffset (default)","视线方向上 range 格，从眼睛起算":"Range blocks along the look direction, from the eyes","视线方向上 range 格，从脚起算":"Range blocks along the look direction, from the feet","目标实体所在位置（没目标就跳过）":"Target entity position (skipped if no target)","目标背后：x 为距离(默认2)，y 为垂直偏移":"Behind the target: x = distance (default 2), y = vertical offset","射程内随机一点":"A random point within range","白天 0–11999":"Day 0–11999","黄昏 12000–12999":"Dusk 12000–12999","夜晚 13000–22999":"Night 13000–22999","黎明 23000–23999":"Dawn 23000–23999","晴":"Clear","雨":"Rain","雷暴":"Thunderstorm","和平":"Peaceful","简单":"Easy","普通":"Normal","困难":"Hard","满月":"Full moon","相位 1":"Phase 1","相位 2":"Phase 2","相位 3":"Phase 3","新月":"New moon","相位 5":"Phase 5","相位 6":"Phase 6","相位 7":"Phase 7","主世界":"Overworld","下界":"Nether","末地":"End","暮色森林":"Twilight Forest","包与文件":"Pack and files","pack.mcmeta 里唯一需要随版本变化的字段。两个版本的 spell_casters 结构完全一致。":"The only pack.mcmeta field that changes with the game version. The spell_casters structure is identical in both versions.","文件路径":"File path","data/<命名空间>/spell_casters/<实体 id 去掉命名空间>.json。文件名就是实体 id：data/minecraft/spell_casters/zombie.json 配置 minecraft:zombie。":"data/<namespace>/spell_casters/<entity id without namespace>.json. The file name is the entity id: data/minecraft/spell_casters/zombie.json configures minecraft:zombie.","文件会被忽略":"Ignored files","根对象里既没有 goals / onHurt / onTarget / onDeath / onKill / dropRules，也没有 variants 时，解析器返回 null —— 不报错，也不生效。":"If the root object has no goals / onHurt / onTarget / onDeath / onKill / dropRules and no variants, the parser returns null — no error, and nothing takes effect.","未知键":"Unknown keys","除 world 和 onPhase 之外，未声明的键只打一条警告，不影响加载。":"Outside world and onPhase, an undeclared key only logs a warning and does not block loading.","游戏内生效":"Taking effect in game","zip 放进 world/datapacks，/reload 之后必须再执行 /spellmob resync —— 只 /reload 不会替换已经加载生物的 goal。":"Put the zip in world/datapacks. After /reload you must also run /spellmob resync — /reload alone does not replace the goals of mobs that are already loaded.","可选的 IDE 提示字段。根白名单里包含它，写了不会报错，也不影响加载（2.2.5 起修好）。":"An optional IDE hint. It is part of the root whitelist, so writing it is harmless and does not affect loading (fixed in 2.2.5).","查错":"Troubleshooting","加载失败的原因在日志的 [SpellMob] 行；/spellmob list 看已加载的定义。":"Load failures are logged on [SpellMob] lines; use /spellmob list to see loaded definitions.","新建与示范":"New and templates","左侧「新建」里既能建空白实体，也能直接套三个示范模板（僵尸只会施法 / 烈焰人火焰法师 / 凋灵骷髅三阶段 Boss）。模板只是起点，建完随便改；同 id 已存在会问是否覆盖。":"\"New\" on the left creates a blank entity or applies one of three templates (zombie that only casts / blaze fire mage / wither skeleton three-phase boss). Templates are just a starting point; edit anything afterwards. If the same id exists, you are asked whether to overwrite it.","单文件 dist":"Single-file dist","node build.mjs 会把 CSS 和四个脚本内联成 dist/spellmob-generator.html，双击就能用；index.html 是开发入口，改完源码要重新 build，dist 不要手改。":"node build.mjs inlines the CSS and four scripts into dist/spellmob-generator.html, which works by double-clicking. index.html is the development entry point; rebuild after editing source, and never hand-edit dist.","根层":"Root","三态。不写 = 跟随 presentation 配置；true / false 强制给这类生物开或关血条。变体里写了会覆盖根层。":"Tri-state. Not set = follow the presentation config; true / false force the boss bar on or off for this mob. A variant value overrides the root.","可选。true 移除原版近战 / 远程攻击 goal（MeleeAttackGoal / RangedAttackGoal / RangedBowAttackGoal / RangedCrossbowAttackGoal 及其子类），目标选择和本模组的施法都保留；变体里可以三态覆盖。":"Optional. true removes the vanilla melee / ranged attack goals (MeleeAttackGoal / RangedAttackGoal / RangedBowAttackGoal / RangedCrossbowAttackGoal and their subclasses); target selection and this mod's spells stay. Variants can override it with the same tri-state.","主动施法列表。每条是一个施法条目，由 goal 选择器按 priority 和冷却挑一条执行。":"The active spell list. Each entry is a spell cast; the goal selector picks one by priority and cooldown.","被伤害时施放。单个施法条目对象，不是数组。":"Cast when hurt. A single spell entry object, not an array.","获得新攻击目标时施放，单个对象。":"Cast when a new attack target is acquired. A single object.","死亡时强制施放，忽略吟唱时间，单个对象。":"Cast on death, ignoring cast time. A single object.","击杀活体后由击杀者施放，单个对象。":"Cast by the killer after killing a living entity. A single object.","物种级掉落规则。生物死亡时所有 select 匹配的规则都会投，不再互相替换。":"Species-level drop rules. When the mob dies, every rule whose select matches is rolled; they do not replace one another.","按顺序匹配，第一个命中生效。索引越小越靠前（越“深”的阶段）。":"Matched in order; the first match wins. A smaller index comes first (the deeper phase).","变体":"variants","必填":"Required","必须是对象，缺失时整条变体被丢弃。至少要有 name / nameRegex / tags / healthBelow / healthAbove / tamed 之一。":"Must be an object; without it the whole variant is discarded. It needs at least one of name / nameRegex / tags / healthBelow / healthAbove / tamed.","自定义名完全相等（区分大小写）。":"Exact custom name match (case-sensitive).","Java 正则，用 Pattern.matches 全程匹配，不是包含。":"Java regex using Pattern.matches, which must match the whole name, not a substring.","scoreboard tag 数组，要求全部具备。写成单个字符串会直接抛错。":"An array of scoreboard tags; all of them must be present. A single string throws.","0..1 的血量比例，越界会被 clamp。两个都写时必须 healthBelow > healthAbove，否则抛错。":"A health fraction from 0..1; out-of-range values are clamped. If both are set, healthBelow must be greater than healthAbove, otherwise it throws.","布尔，只对可驯服生物有意义。":"Boolean; only meaningful for tameable mobs.","一旦命中就锁定：血量回上去也停在这个变体。锁定只能朝更小的索引移动，所以最深的阶段要写在最前面。":"Locks the phase once matched: health going back up does not revert it. Locking only moves toward smaller indexes, so write the deepest phase first.","false 时不覆盖根层：goals 与根层拼接（本变体在前），onHurt / onTarget / onDeath / onKill 只在本变体没写时回落到根层。":"When false, the root is not overridden: goals are appended after the root's goals (this variant's first), and onHurt / onTarget / onDeath / onKill fall back to the root only when this variant omits them.","允许该变体学习卷轴法术（写在 select 里也认，变体层优先）。":"Allows this variant to learn scroll spells (also accepted inside select, with the variant level taking priority).","允许该变体学习玩家法术（同上）。":"Allows this variant to learn player spells (same rules as above).","跟随根层":"Follow root","三态。true 在这一阶段禁止原版近战 / 远程攻击，false 强制恢复，不写 = 跟随根层。写在变体对象或 select 里都认，但 select 仍然要有真实条件。":"Tri-state. true disables vanilla melee / ranged attacks in this phase, false forces them back, and not set = follow the root. Accepted on the variant object or inside select, but select still needs a real condition.","变体命中时播放的一次性演出。字段未知会直接抛错，丢掉整条变体。":"A one-shot presentation played when the variant matches. An unknown field throws and discards the whole variant.","变体内的 dropRules":"dropRules inside a variant","生物死亡时先投变体自己的规则，再投根层按 select 匹配的规则。变体内的规则不需要 select（写了也不参与匹配）。":"On death, the variant's own rules are rolled first, then the root rules whose select matches. Rules inside a variant do not need select (and select is not used for matching if written).","施法条目":"Spell entry","Irons Spellbooks 里已注册且已启用的法术 id。写错、或该法术在 ISS 配置里被禁用，整条会被丢弃。":"A spell id registered and enabled in Irons Spellbooks. A typo, or a spell disabled in the ISS config, discards the whole entry.","clamp 到 1..该法术的最大等级（上限 10）。":"Clamped to 1..the spell's max level (at most 10).","tick 数。负数表示用这个法术自带的冷却。":"Ticks. A negative value uses the spell's own cooldown.","0..9，数字越小越优先。":"0..9; lower numbers have higher priority.","找目标的最大距离（格），下限 1；实际值还会被服务端配置的 maxRange 截断。":"Maximum distance to find a target (blocks), minimum 1; the server's maxRange config can truncate it further.","吟唱 tick。负数表示用法术自带的吟唱时间。":"Cast time in ticks. A negative value uses the spell's own cast time.","goal 重新判断可用性的间隔（tick），clamp 1..200。":"How often the goal re-checks availability (ticks), clamped to 1..200.","0..1，每次尝试真正施法的概率。":"0..1; the chance to actually cast on each attempt.","持续性（CONTINUOUS）法术是否每 10 tick 重跑一次 onCast。":"Whether a CONTINUOUS spell reruns onCast every 10 ticks.","吟唱期间受伤是否打断这次施法。":"Whether taking damage during the cast interrupts it.","可选。1–32 个 a-z 0-9 _ . - 字符，同组的法术共享冷却；不符合正则会抛错。":"Optional. 1–32 characters from a-z 0-9 _ . -; spells in the same group share a cooldown. A regex mismatch throws.","写成字符串":"Written as a string","target 写成 \"SELF\" 这类字符串时等价于 {type: 该值, lineOfSight: true, positionMode: RELATIVE, sort: NEAREST}，没有过滤器和放置选项。":"Writing target as a string such as \"SELF\" is shorthand for {type: that value, lineOfSight: true, positionMode: RELATIVE, sort: NEAREST}, with no filters or placement options.","15 个枚举值，含义见下拉里的说明。":"15 enum values; see the descriptions in the dropdown.","只决定法术“看向哪里”，不改变施法起点：ISS 的施法总是从施法者本身发出，投射物从眼睛发射、沿视线飞行。":"Only decides where the spell looks; it does not move the cast origin. ISS casts always start from the caster, and projectiles leave the eyes along the look vector.","多个候选时只取第一个；平手总是按距离决定。":"When there are several candidates, only the first is used; ties are always decided by distance.","false 时允许隔墙选中目标。":"When false, targets can be selected through walls.","[x, y, z] 三个数字。BEHIND_TARGET 模式下 x 是距离（默认 2），y 是垂直偏移。":"[x, y, z] numbers. In BEHIND_TARGET mode x is the distance (default 2) and y is the vertical offset.","过滤器必须写在 filters 里。entityTypes / entityTags / excludeTags 平铺在 target 层时解析器根本不读（schema 说可以，实际会被静默忽略）。":"Filters must be inside filters. If entityTypes / entityTags / excludeTags are placed directly on target, the parser does not read them at all (the schema says it can, but they are silently ignored).","数组，语义是 any-of（命中任一即可）。写成字符串会抛错。":"Array with any-of semantics (matching any one is enough). A string throws.","命中任一即排除，可以写字符串或数组。":"Matching any one excludes the target; accepts a string or an array.","排除与施法者同队的生物。":"Exclude mobs on the caster's team.","忽略创造模式玩家。":"Ignore creative-mode players.","只选没举盾的目标。":"Only select targets that are not holding up a shield.","目标血量比例。写在 target 层会覆盖 filters 里的同名值（只有这两个键有这种待遇）。":"Target health fraction. Placed on target, it overrides the same key inside filters (only these two keys work this way).","位置类落点的放置约束。":"Placement constraints for position-based targets.","施法者自己的血量比例。写顶层；写在 self 里也能读到，但顶层优先。":"The caster's own health fraction. Write it at the top level; a value inside self is also read, but the top level wins.","0 / 无穷":"0 / unbounded","与目标的距离。写顶层；也可写在 target 子对象里，顶层优先。":"Distance to the target. Write it at the top level, or inside the target sub-object; the top level wins.","三态布尔：不写 = 不关心，true / false 才是硬条件。":"Tri-state boolean: not set = do not care; true / false are hard conditions.","dawn / day / dusk / night，可以字符串或数组。没有天空光照的维度（下界、末地）永远不匹配。":"dawn / day / dusk / night; a string or an array. Dimensions without sky light (the Nether, the End) never match.","time 的别名，两个都写时 time 优先。":"Alias for time; if both are set, time wins.","clear(sunny) / rain(raining) / thunder(thunderstorm)，可字符串或数组。":"clear(sunny) / rain(raining) / thunder(thunderstorm); a string or an array.","0..7 的整数或数组，0 = 满月。":"Integer or array from 0..7; 0 = full moon.","维度 id 或数组，支持模组维度，例如 twilightforest:twilight_forest。":"A dimension id or array; mod dimensions are supported, e.g. twilightforest:twilight_forest.","世界年龄下限（天）。":"Minimum world age in days.","world 里的未知键":"Unknown keys inside world","会直接抛错，整条施法条目被丢弃 —— 这里不是警告。":"Throws immediately and discards the whole spell entry — this is an error, not a warning.","支持 %s，替换成施法者名字。":"Supports %s, replaced by the caster's name.","声音 id，例如 minecraft:entity.wither.spawn。":"A sound id, e.g. minecraft:entity.wither.spawn.","duration 1..200 tick，radius 1..64 格。":"duration 1..200 ticks, radius 1..64 blocks.","radius 1..16；color 写 #RRGGBB，或 \"auto\" 用第一个法术的学派颜色。":"radius 1..16; color is #RRGGBB, or \"auto\" to use the first spell's school color.","0..16，把周围的生物推开。":"0..16; pushes nearby entities away.","0..1200，演出期间的无敌时间。":"0..1200; invulnerability during the presentation.","负数 = 跟 invulnerableTicks 一样长；0..1200。":"Negative = same length as invulnerableTicks; otherwise 0..1200.","整场演出的长度，clamp 10..1200。":"Length of the whole presentation, clamped to 10..1200.","同一个 phase 是否允许在掉血 / 回血后重播。":"Whether the same phase may replay after health drops or regenerates.","entity 必填（不带命名空间时按 minecraft 处理）；count 1..16，radius 1..16；tags 是字符串数组。":"entity is required (minecraft is assumed without a namespace); count 1..16, radius 1..16; tags is an array of strings.","onPhase 里出现不认识的键会直接抛错，整条变体被丢弃。":"An unrecognized key inside onPhase throws immediately and discards the whole variant.","掉落":"Drops","省略 = 任何生物。生物死亡时所有匹配的规则都会投，所以两条规则可以共用同一个 select。":"Omitted = any mob. On death every matching rule is rolled, so two rules can share the same select.","整条规则的触发概率。":"The trigger chance for the whole rule.","数组。解析后为空会抛错，整条规则丢弃。":"An array. If it resolves to empty, it throws and the whole rule is discarded.","二选一。两个都写、或都没写，都会抛错。物品 id 不存在只警告并跳过。":"Choose one. Setting both or neither throws. A missing item id only warns and skips that entry.","存在时 min = max = count（必须 >= 1）。":"When present, min = max = count (must be >= 1).","1 / 等于 min":"1 / same as min","要求 1 <= min <= max，否则抛错。":"Requires 1 <= min <= max, otherwise it throws.","true 时按击杀者的抢夺等级追加数量。":"When true, extra items are added based on the killer's Looting level.","默认只认玩家击杀，用来防刷怪塔。要让任何死法都掉就写 false。":"By default only player kills count, to stop spawner farms. Set false to drop on any death.","掉落进阶 dropRules":"Advanced drops dropRules","和变体选择器是同一套条件，但这里只按名字与 scoreboard tag 匹配。name 是完全相等，nameRegex 是 Pattern.matches 全程匹配。":"Same conditions as the variant selector, but here only name and scoreboard tags are matched. name is an exact match; nameRegex is Pattern.matches over the whole name.","select 里的血量条件":"Health conditions inside select","死亡时血量比例就是 0，所以 healthBelow / healthAbove 在这种场合永远成立（或永远不成立）—— 写了等于没条件。现在的解析器加载时会打一条警告提醒。":"At death the health fraction is 0, so healthBelow / healthAbove are always true (or always false) there — they add no condition. The current parser logs a warning when loading.","变体自己的 dropRules":"A variant's own dropRules","只在生物死亡、且结算时生效的是这个变体时才投；中途掉血不会掉东西。它不参与 select 匹配。工具的阶段变体卡默认隐藏掉落编辑，避免误会；要写就手动改导出的 JSON。":"Rolled only when the mob dies and this variant is the one active at settlement; losing health mid-fight drops nothing. It does not participate in select matching. The tool hides drop editing on phase variants to avoid confusion; edit the exported JSON if you really need it.","多条规则同时命中":"Several rules matching at once","全部都会投，不是挑一条。几条规则可以共用同一个 select 来表示“掉这些东西中的任意几样”。":"All of them are rolled, not just one. Several rules can share a select to mean \"drop any of these things\".","chance 的叠加方式":"How chances stack","先 roll 规则自己的 chance，再对规则内每一条 drops 各自 roll 它的 chance（默认 1）。两个概率是相乘关系。":"First the rule's own chance is rolled, then each drop inside the rule rolls its own chance (default 1). The two probabilities multiply.","true 时按击杀者抢夺等级额外追加 random(0..等级) 件，加在 max 之上，而不是重新取区间。":"When true, extra random(0..Looting level) items are added on top of max, not by rerolling the range.","拆堆":"Stack splitting","总数量超过该物品的最大堆叠时自动拆成多堆掉出来，不需要你写多条。":"If the total exceeds the item's max stack size, it is automatically split into several stacks; you do not need multiple entries.","物品 id 不存在":"Item id not found","只警告并跳过这一条，不会让整条规则失效（和解析期就抛错的情况不同）。":"Only warns and skips that entry; it does not invalidate the whole rule (unlike parse-time errors).","走原版战利品表；此时 min / max / count 都不参与，数量由那张表自己决定。":"Uses the vanilla loot table; min / max / count do not participate, and the table decides the amount.","数值范围一览":"Value ranges","1 到该法术的最大等级（最多 10）。越界会被夹取，不会报错。":"1 to the spell's max level (at most 10). Out-of-range values are clamped, not errors.","0..9，数字越小越优先。越界夹取。":"0..9; lower numbers have higher priority. Clamped.","1..200 tick。越界夹取。":"1..200 ticks. Clamped.","下限 1；实际生效值还会被服务端配置的 maxRange 再截一次。":"Minimum 1; the effective value is truncated again by the server's maxRange config.","0..1。写成 30 想表示 30% 会被夹成 1（必定施放），这是最常见的“每 tick 狂放”原因。":"0..1. Writing 30 to mean 30% is clamped to 1 (always cast), the most common cause of casts every tick.","-1 = 用 ISS 自己的冷却；0 或 1 表示几乎每 tick 都可能放，慎用。":"-1 = use ISS's own cooldown; 0 or 1 means it can cast almost every tick, use with care.","0..1200 / 10..1200 / -1（跟 invulnerableTicks 等长）或 0..1200。":"0..1200 / 10..1200 / -1 (same as invulnerableTicks) or 0..1200.","1..200 tick / 1..64 格。":"1..200 ticks / 1..64 blocks.","1..16 格。":"1..16 blocks.","1..16 只 / 1..16 格，默认 2 只、3 格。":"1..16 mobs / 1..16 blocks; defaults are 2 mobs and 3 blocks.","0..7 的整数，0 = 满月。越界会抛错，不是夹取。":"0..7 integer; 0 = full moon. Out-of-range throws, it is not clamped.","血量比例":"Health fractions","healthBelow / healthAbove / minHealthPercent / maxHealthPercent 都是 0..1，越界夹取。":"healthBelow / healthAbove / minHealthPercent / maxHealthPercent are all 0..1; out-of-range values are clamped.","常见故障排查":"Common problems","写了但完全不生效":"Wrote it but nothing happens","多半是键名拼错。除 world / onPhase 外未知键只打一条警告，游戏里看不出任何异常 —— 先看「检查」页有没有 warn。":"Usually a misspelled key. Outside world / onPhase an unknown key only logs a warning, so nothing looks wrong in game — check the Problems tab for a warn first.","/reload 之后没变化":"No change after /reload","必须再接一次 /spellmob resync。已经在世界里的生物不会因为 reload 就换 goal。":"You must also run /spellmob resync. Mobs already in the world do not switch goals on reload alone.","某个法术一次都不放":"A spell never casts","法术 id 拼错、或该法术在 ISS 配置里被禁用，整条施法条目会被丢弃，日志只留一行 [SpellMob]。":"A misspelled spell id, or a spell disabled in the ISS config, discards the whole entry; the log only keeps one [SpellMob] line.","过滤器像是不起作用":"Filters seem to do nothing","entityTypes / entityTags / excludeTags 必须写在 target.filters 里。平铺在 target 层会被静默忽略。":"entityTypes / entityTags / excludeTags must be inside target.filters. Placed directly on target, they are silently ignored.","Boss 永远停在第一阶段":"Boss stays in phase one forever","变体顺序反了。解析器取“所有匹配项里索引最小的那个”，所以最深的阶段（血量阈值最低）要写在最前面。":"The variant order is reversed. The parser takes the smallest index among all matches, so the deepest phase (lowest health threshold) must come first.","整份文件被忽略":"The whole file is ignored","根对象里既没有任何触发器/法术列表/掉落规则，也没有 variants 时解析器返回 null。至少写一个非空字段。":"If the root has no trigger / spell list / drop rules and no variants, the parser returns null. Write at least one non-empty field.","world.time 永远不匹配":"world.time never matches","下界、末地这类没有天空光照的维度直接判定为不匹配，不是时间算错了。":"Dimensions without sky light, such as the Nether and the End, are treated as no match; the time is not miscalculated.","冷却组让整条失效":"cooldownGroup invalidates everything","cooldownGroup 只允许小写字母、数字、下划线、点和短横，1–32 个字符。大写字母或空格会抛错并丢掉整条。":"cooldownGroup allows only lowercase letters, digits, underscores, dots and hyphens, 1–32 characters. Uppercase letters or spaces throw and discard the whole entry.","生物还是近战 / 射箭":"Mob still melees / shoots","确认根层或当前变体的 disableAttackGoals 是 true；不写 = false。它只移除原版四类攻击 goal，目标选择不变，所以生物仍会锁定你、追你，只是不再自己抡拳头或放箭。":"Check that disableAttackGoals is true on the root or the active variant; not set = false. It removes only the four vanilla attack goal families, so target selection is unchanged: the mob still targets and follows you, it just stops punching or shooting on its own.","变体里关了原版攻击没反应":"disableAttackGoals on a variant does nothing","变体的 select 必须至少有一个真实条件（name / nameRegex / tags / healthBelow / healthAbove / tamed）。只写 disableAttackGoals 的变体会被判为缺条件并整条丢弃。":"A variant's select needs at least one real condition (name / nameRegex / tags / healthBelow / healthAbove / tamed). A variant that only sets disableAttackGoals is treated as missing conditions and discarded.","导出与工程":"Export and project","zip 结构":"Zip layout","根目录直接是 pack.mcmeta 与 data/<命名空间>/spell_casters/<实体>.json，不能再套一层文件夹，否则游戏读不到。":"The zip root must be pack.mcmeta and data/<namespace>/spell_casters/<entity>.json. Do not wrap them in another folder, or the game will not find them.","只随游戏版本变：1.20.1 = 15，1.21.1 = 48。spell_casters 的数据结构在两个版本里完全一致。":"Only changes with the game version: 1.20.1 = 15, 1.21.1 = 48. The spell_casters structure is identical in both.","输出「仅非默认字段」":"Output \"non-default fields only\"","只写你填过的字段，导出结果和手写的一致，适合直接读。":"Writes only fields you filled in; the export matches what you would hand-write and is easy to read.","输出「补齐施法默认值」":"Output \"fill cast defaults\"","每条施法都把 level / range / chance / checkInterval 等显式写出来，方便逐条微调对比。":"Writes level / range / chance / checkInterval and other defaults explicitly on every spell, making entry-by-entry tuning easier.","工程文件":"Project file",".project.json 保存实体、包名、游戏版本、输出模式；也能读 v1.0.0 的工程和 SpellMob Studio 的工程。":".project.json stores entities, pack name, game version and output mode; it also reads v1.0.0 projects and SpellMob Studio projects.","自动保存":"Autosave","写进 localStorage 的 spellmob-generator.v2，改完约 0.7 秒落盘。要从干净状态开始就新建或打开工程。":"Saved to localStorage under spellmob-generator.v2, about 0.7 seconds after a change. To start clean, create or open a project.","80 步，所有改数据的操作都会记一步。只改界面状态（页签、折叠、栏宽）不占撤销。":"80 steps; every data-changing action records a step. UI-only changes (tabs, folding, panel width) do not consume undo.","模拟器算得对吗":"Does the simulator get it right?","它用的是 effectiveIndex 的同一套算法：取所有匹配项里索引最小的，被 sticky 锁住的阶段不会往回退，所以和游戏里的阶段切换一致。":"It uses the same effectiveIndex algorithm: the smallest matching index wins, and a sticky lock never reverts, so it matches phase changes in game.","检查与导出":"Check and export","导出前会先跑一遍校验。有 error 也会照常导出（方便你对照），但提示里会写明这个包在游戏里会加载失败；warn / note 不阻止导出。":"Validation runs before export. Errors do not block export (so you can compare), but the notice says the pack will fail to load; warn / note never block export.","界面与快捷键":"Interface and shortcuts","界面布局":"Layout","左边是实体列表，中间是编辑区，右边是 JSON / 检查 / 统计 / 模拟器 / 帮助 / 文件。顶栏只放全局动作：撤销重做、批量更改、打开 / 保存工程、导出 zip。":"Entities on the left, editor in the middle, and JSON / Problems / Stats / Simulator / Help / Files on the right. The top bar only holds global actions: undo/redo, batch changes, open/save project, export zip.","折叠与展开":"Collapse and expand","点卡片标题折叠整栏；点「法术 spell」标题折叠单条施法；点变体标题折叠单条变体。变体卡右上角有「全部展开 / 全部收起」。折叠只影响显示，不改 JSON。":"Click a card title to collapse the section; click the \"Spell\" title to collapse one spell; click a variant title to collapse one variant. The variant card has Expand all / Collapse all at the top right. Folding only affects display, not JSON.","快捷键":"Shortcuts","Ctrl+Z 撤销；Ctrl+Shift+Z 或 Ctrl+Y 重做；Ctrl+S 保存工程；Ctrl+Shift+E 导出 zip；Ctrl+Shift+K 或 / 聚焦实体搜索（输入框里不触发）。":"Ctrl+Z undo; Ctrl+Shift+Z or Ctrl+Y redo; Ctrl+S save project; Ctrl+Shift+E export zip; Ctrl+Shift+K or / focuses entity search (not while typing in an input).","检查页":"Problems page","检查页会列出 error / warn / note。可按「全部 / 错误+警告 / 只看错误」过滤；每条带文件路径与字段路径，点一下跳到中栏对应控件。":"Lists error / warn / note. Filter by All / Errors + warnings / Errors only; every item shows a file path and field path, and clicking it jumps to the matching control in the middle pane.","一键修复":"Fix all","能安全自动改的项（阶段顺序、写反的阈值等）会在检查页顶部汇总成「一键修复（N）」。它只改当前工程数据，可 Ctrl+Z 撤销；拿不准的项只提示，不自动改。":"Safe automatic fixes (phase order, reversed thresholds, etc.) are summarized as \"Fix all (N)\" at the top of the Problems page. It only changes current project data and can be undone with Ctrl+Z; uncertain items are reported but not changed.","右栏「统计」可以在「当前实体」和「整包」之间切换：施法条数、法术种数、变体数、掉落期望、学派分布；整包视角还能按实体 id / 中文名 / tag 过滤。":"The Stats tab switches between Current entity and Whole pack: spell count, spell types, variants, expected drops, school breakdown; the whole-pack view can filter by entity id / display name / tag.","「模拟器」按血量滑杆重算 effectiveIndex，显示当前命中的变体、是否被 sticky 锁住、这一阶段实际生效的 goals，以及从 100% 到 0% 的区间表。「播放」从满血往 0% 走，换阶段停 0.7 秒。":"The Simulator recomputes effectiveIndex from the health slider and shows the active variant, whether it is sticky-locked, the goals active in that phase, and a range table from 100% to 0%. Play moves from full health to 0%, pausing 0.7 seconds at each phase change.","顶栏「批量更改」面向所有实体：给根层追加一条主动施法、统一 cooldown / chance、批量替换法术 id、给所有变体加 sticky。只改数据，可撤销。":"Batch changes in the top bar work across all entities: add one active spell to the root, set a shared cooldown / chance, replace spell ids, add sticky to every variant. Data only, undoable.","字段帮助":"Field reference","「帮助」页是解析器字段速查，可以搜索键名或说明。它讲的是游戏里真实的解析规则，不是本工具自己的规则。":"The Help tab is a quick reference for parser fields; search by key or description. It documents the real parser rules, not this tool's own conventions.","构建与自测":"Build and self-test","源码根目录 node test/core.test.mjs 跑逻辑测试；浏览器打开 test/selftest.html 跑界面自测；node build.mjs 生成 dist/spellmob-generator.html 单文件版。改完源码必须重跑 build。":"Run node test/core.test.mjs in the source root for logic tests; open test/selftest.html in a browser for UI self-tests; node build.mjs produces the single-file dist/spellmob-generator.html. Rebuild after editing source.","校验与诊断":"Validation and diagnostics","诊断分级":"Severity levels","error = 游戏里会丢掉整条规则 / 变体 / 施法；warn = 能加载但几乎肯定不是你想要的效果；note = 提醒默认值或可能踩坑，不影响加载。":"error = the game will discard the whole rule / variant / spell; warn = it loads but is almost certainly not what you want; note = a default value or likely pitfall, does not block loading.","路径怎么读":"How to read paths","路径从文件名开始，例如 data/minecraft/spell_casters/husk.json › variants[0].select.healthBelow。检查页点条目会跳到对应卡片。":"Paths start at the file name, e.g. data/minecraft/spell_casters/husk.json › variants[0].select.healthBelow. Clicking an item on the Problems page jumps to the matching card.","只写 disableAttackGoals 的文件":"Files that only set disableAttackGoals","根对象只写 disableAttackGoals 也算有效文件（hasDefault 认这个键）；只写 bossBar 也算。但变体的 select 仍然必须有真实条件，单写 disableAttackGoals 的变体会被丢弃。":"A root object that only sets disableAttackGoals is still a valid file (hasDefault recognizes the key); only setting bossBar also counts. But a variant's select still needs a real condition, so a variant that only sets disableAttackGoals is discarded.","根层、变体、施法条目、target 的未知键通常是 warn 并被忽略；world 和 onPhase 是例外，未知键直接 error 并丢掉外层对象。":"Unknown keys on the root, a variant, a spell entry or target are usually a warn and are ignored; world and onPhase are exceptions: an unknown key is an error and discards the enclosing object.","注册表查不到":"Not found in the registry","法术 / 物品 / 实体 id 不在内置表里时，本工具只给 note，不会判 error——模组或数据包可能注册了表里没有的 id。真正加载时以游戏日志为准。":"When a spell / item / entity id is not in the built-in list, this tool only emits a note, not an error — a mod or data pack may register ids that are not in the list. Trust the game log at load time.","requirePlayerKill 提示":"requirePlayerKill note","掉落默认 requirePlayerKill=true，防刷怪塔。要让非玩家击杀也掉，显式写 false；同一个文件里的多条提醒会合并成一条。":"Drops default to requirePlayerKill=true to stop spawner farms. To let non-player kills drop, write false explicitly; several notices in the same file are merged into one.","一键修复会改什么":"What Fix all changes","只改能确定更安全的东西：把阶段阈值按从深到浅排好、把写反的 healthBelow / healthAbove 调换。它不会猜法术 id，也不会改数值平衡。":"Only things that are certainly safer: sort phase thresholds from deepest to shallowest, and swap reversed healthBelow / healthAbove. It does not guess spell ids or change balance values.","和游戏不一致":"Differences from the game","本工具的校验对齐 Java 解析器（白名单、范围、默认值），但无法验证法术是否在你当前的 ISS 版本里启用、物品是否注册。最终以 /reload 后的 [SpellMob] 日志为准。":"Validation follows the Java parser (whitelist, ranges, defaults), but it cannot verify whether a spell is enabled in your ISS version or whether an item is registered. The [SpellMob] log after /reload is authoritative.","僵尸 · 只会施法":"Zombie · casts only","关掉原版近战，只靠法术打人：远程魔法箭 + 贴脸火球，被打时回敬一发火矢。":"Disables vanilla melee and fights with spells only: a ranged magic arrow plus a close-range fireball, and a firebolt in return when hurt.","烈焰人 · 火焰法师":"Blaze · fire mage","两条主动法术 + 掉落规则，演示 chance、cooldownGroup 和过滤器；不写 disableAttackGoals，保留原版近战。":"Two active spells plus a drop rule, demonstrating chance, cooldownGroup and filters; disableAttackGoals is not set, so vanilla melee stays.","凋灵骷髅 · 三阶段 Boss":"Wither skeleton · three-phase boss","按血量分三阶段，sticky 锁定 + onPhase 演出（标题/震屏/召唤/雷暴）；最终阶段关闭原版近战。":"Three health phases, sticky locking and onPhase effects (title / shake / summon / thunder); vanilla melee is disabled in the final phase.","第三阶段":"Phase 3","%s 怒火中烧":"%s is enraged","火焰":"Fire","冰霜":"Ice","雷霆":"Lightning","神圣":"Holy","末影":"Ender","猩红":"Blood","唤魔":"Evocation","自然":"Nature","邪术":"Eldritch","虚空":"Void","未知":"Unknown","瞬发":"Instant","长引导":"Long cast","持续引导":"Continuous","未标注":"Unmarked","生物":"Mob","亡灵":"Undead","敌对":"Hostile","首领":"Boss","灾变":"Cataclysm","。":".","'。":"'.","（pack_format ":" (pack_format ","）</option>":")</option>","”。</li>":"\".</li>","）":")","、":", ","（":" (","「":"\"","day（1000）":"day (1000)","noon（6000）":"noon (6000)","night（13000）":"night (13000)","midnight（18000）":"midnight (18000)","15（1.20.1）/ 48（1.21.1）":"15 (1.20.1) / 48 (1.21.1)","peaceful / easy / normal / hard。":"peaceful / easy / normal / hard.","pink / blue / red / green / yellow / purple / white。":"pink / blue / red / green / yellow / purple / white.","clear / rain / thunder。":"clear / rain / thunder.","day(1000) / noon(6000) / night(13000) / midnight(18000)。":"day(1000) / noon(6000) / night(13000) / midnight(18000).","左边是实体列表，中间是编辑区，右边是 JSON / 检查 / 统计 / 模拟器 / 帮助 / 文件。顶栏只放全局动作：撤销重做、批量更改、法术表、打开 / 保存工程、导出 zip。":"The left panel lists entities, the middle is the editor, and the right holds JSON / Problems / Stats / Simulator / Help / Files. The top bar keeps global actions only: undo/redo, batch changes, spell catalog, open/save project, export zip.","法术表与 dump 导入":"Spell catalog and dump import","顶栏「法术表」列出当前能识别的法术。装了 Iron's Spellbooks 附属模组时，在游戏里执行 /spellmob dump spells，把 config/spellmob-spells.txt 导入，就能补上附属法术的 id、施法类型和学派。导入结果只存浏览器本地，不写进工程文件；「恢复内置」清掉导入。":"The Spells button in the top bar lists every spell this tool knows. When Iron's Spellbooks add-ons are installed, run /spellmob dump spells in game and import config/spellmob-spells.txt to add their ids, cast types, and schools. The import is stored only in this browser, not in the project file; Restore built-in clears it.","法术 id 不在当前法术表里是 warn；dump 里明确 enabled=false 的则是 error。物品 / 实体 id 只给 note——模组或数据包可能注册了表里没有的 id。真正加载时以游戏日志为准。":"A spell id missing from the current catalog is a warning; an explicit enabled=false from the dump is an error. Item / entity ids only produce notes — a mod or data pack may register ids the table does not know. Trust the game log when loading.","不在当前法术表里（共 ":"Not in the current spell table ("," 条）。拼错、或该法术在 ISS 配置里被禁用，都会让整条失效。":" entries). A typo, or a spell disabled in the ISS config, discards the whole entry.","装了附属模组的话，先在顶栏「法术表」里导入 /spellmob dump spells 的输出。":"If add-on mods are installed, open Spells in the top bar and import the output of /spellmob dump spells first.","这个法术在 SpellMob dump 里是 enabled=false，ISS 会拒绝，整条施法会被丢弃。":"This spell has enabled=false in the SpellMob dump, so ISS rejects it and the whole cast is discarded.","在 ISS 配置里启用这个法术，或者换一个。":"Enable it in the ISS config, or pick another spell.","只有 ":"Only "," 列，需要 id / castType / school / enabled 四列。":" columns; expected four: id / castType / school / enabled.","法术 id 不合法：":"Invalid spell id: ","enabled 必须是 true 或 false，现在是 ":"enabled must be true or false, got ","（ISS 配置里已禁用）":" (disabled in the ISS config)","不在当前法术表里 —— 检查拼写，或先导入 /spellmob dump spells 的输出":"Not in the current spell table — check the spelling, or import /spellmob dump spells first","当前是内置表：<b>":"This is the built-in table: <b>","</b> 条，来自 irons_spellbooks 1.20.1-3.16.3 的语言文件。":"</b> entries from the irons_spellbooks 1.20.1-3.16.3 language files.","装了附属模组、或想刷新版本时，在游戏里执行 <code>/spellmob dump spells</code>，把生成的 ":"When add-ons are installed, or you want a fresh version, run <code>/spellmob dump spells</code> in game and import the generated ","<code>config/spellmob-spells.txt</code> 导入进来。":"<code>config/spellmob-spells.txt</code>.","当前表 = 内置 ":"Current table = built-in "," 条 + 上次导入的 dump：更新 <b>":" entries + the last imported dump: updated <b>","</b> 条，新增 <b>":"</b>, added <b>","</b> 条，共 <b>":"</b>, <b>","</b> 条。":"</b> total.","导入时间 ":"Imported ","；dump 里没有的内置法术仍保留。":"; built-in spells absent from the dump are kept.","\" title=\"点一下复制法术 id\">":"\" title=\"Click to copy the spell id\">","<span class=\"chip bad\">ISS 已禁用</span>":"<span class=\"chip bad\">Disabled in ISS</span>","<p class=\"empty\">没有匹配的法术。导入的 dump 里可能也没有这一条。</p>":"<p class=\"empty\">No matching spells. The imported dump may not contain this one either.</p>","法术表 · ":"Spell catalog · ","<button class=\"btn\" data-act=\"dump-import\">导入 /spellmob dump spells 输出</button>":"<button class=\"btn\" data-act=\"dump-import\">Import /spellmob dump spells output</button>","<button class=\"btn ghost\" data-act=\"spell-reset\">恢复内置</button>":"<button class=\"btn ghost\" data-act=\"spell-reset\">Restore built-in</button>","<input id=\"catalog-q\" class=\"picker-input\" placeholder=\"搜索 id / 中文名 / 英文名\" spellcheck=\"false\" autocomplete=\"off\">":"<input id=\"catalog-q\" class=\"picker-input\" placeholder=\"Search id / name / English name\" spellcheck=\"false\" autocomplete=\"off\">","<p class=\"hint\">点一行复制法术 id。标红的是 dump 里 enabled=false 的法术：ISS 不会加载它们，写进施法会被丢弃。</p>":"<p class=\"hint\">Click a row to copy the spell id. Red rows are enabled=false in the dump: ISS will not load them, and casts using them are discarded.</p>","导入 /spellmob dump spells":"Import /spellmob dump spells","<p class=\"modal-note\">在游戏里执行 <code>/spellmob dump spells</code>，然后把 <code>config/spellmob-spells.txt</code> 拖进来或粘贴内容。":"<p class=\"modal-note\">Run <code>/spellmob dump spells</code> in game, then drop <code>config/spellmob-spells.txt</code> here or paste its contents.","格式是 TSV，四列：<code>id</code>、<code>castType</code>、<code>school</code>、<code>enabled</code>。":"The format is TSV with four columns: <code>id</code>, <code>castType</code>, <code>school</code>, <code>enabled</code>.","第四列是 false 的法术会标红，并在校验里报错。</p>":"Spells with false in the fourth column are marked red and reported as errors.</p>","<label class=\"btn ghost\" for=\"dump-file\">选择文件…</label>":"<label class=\"btn ghost\" for=\"dump-file\">Choose file…</label>","<button class=\"btn\" data-act=\"apply-dump\">导入</button>":"<button class=\"btn\" data-act=\"apply-dump\">Import</button>","先把 /spellmob dump spells 的输出粘贴进来，或者选择一个 .txt 文件。":"Paste the output of /spellmob dump spells first, or choose a .txt file.","\n第 ":"\nLine "," 行：":": ","没有读到有效的法术行。":"No valid spell rows were found.","已合并：更新 ":"Merged: updated "," 条，新增 ":", added ","，忽略 ":", ignored "," 行":" rows","现在用的就是内置法术表":"The built-in spell table is already active","恢复内置的法术表？导入的 dump 会被清掉，工程里的法术 id 不会改。":"Restore the built-in spell table? The imported dump will be cleared; spell ids in the project will not change.","已恢复内置法术表（":"Restored the built-in spell table ("," 条）":" entries)","已复制 ":"Copied ","复制失败，请手动选中 ":"Copy failed; select it manually: ","<div class=\"picker-actions\"><button class=\"btn ghost\" data-act=\"dump-import\">导入 /spellmob dump spells</button></div>":"<div class=\"picker-actions\"><button class=\"btn ghost\" data-act=\"dump-import\">Import /spellmob dump spells</button></div>","<p class=\"hint\">当前法术表 = 内置 115 条 + 你导入的 dump。列表只用来显示和检索，不校验注册表；标红的法术在 ISS 配置里是 enabled=false。</p>":"<p class=\"hint\">Current catalog = the 115 built-in spells + any imported dump. The list is only for display and search, not registry validation; red spells have enabled=false in the ISS config.</p>","新建与模板":"New entity templates","左侧「新建」里可以建空白实体，也可以直接创建远程法师、近战爆发、阶段 Boss 或驯服宠物模板；同 id 已存在会询问是否覆盖。":"Create a blank entity or choose a ranged mage, close-range burst, phase boss, or tamed pet; an existing ID prompts before replacement.","物种级掉落规则。生物死亡时所有 select 匹配的规则都会投，不再互相替换；根层 select 可省略，省略时文件内所有生物都掉，只按 name / nameRegex / tags 匹配。":"Species-level drop rules are rolled at death. Root select may be omitted to match every mob in the file, and identity matching uses name, nameRegex, or tags.","远程法师 · 骷髅":"Ranged Mage - Skeleton","适合远程压制，目标进入射程后用魔法箭和火球主动施法。":"For ranged pressure, cast Magic Arrow and Fireball when a target enters range.","近战爆发 · 苦力怕":"Close-Range Burst - Creeper","适合贴身战斗，主动使用猩红斩击，死亡时对自身触发烟火四射。":"For close combat, use Blood Slash and cast Firecracker on itself when it dies.","阶段 Boss · 凋灵骷髅":"Phase Boss - Wither Skeleton","适合多阶段首领，血量降到 65% 和 30% 时切换法术并触发阶段演出，始终显示血条。":"For a multi-phase boss, change spells and play phase effects at 65% and 30% health while keeping the boss bar visible.","%s 进入最终阶段":"%s enters the final phase","最终阶段":"Final phase","%s 进入第二阶段":"%s enters the second phase","宠物支援 · 狼":"Pet Support - Wolf","适合驯服狼保护主人，狼受伤时向主人施放治疗。":"For a tamed wolf protecting its owner, cast Heal on the owner when the wolf is hurt.","已忽略：掉落只按身份匹配":"Ignored: drops match identity only","JSON 根节点必须是对象。":"The JSON root must be an object.","数据包元数据":"Pack metadata","pack.mcmeta 不是实体规则文件。":"pack.mcmeta is not an entity rule file.","JSON Schema 文件不是实体规则。":"A JSON Schema file is not an entity rule.","注释文件":"Comment file","以下划线开头的 JSON 文件按注释文件跳过。":"JSON files whose names start with an underscore are treated as comments and skipped.","非规则 JSON":"Non-rule JSON","没有找到实体规则字段。":"No entity rule fields were found.","entities 数组为空，没有可导入的实体。":"The entities array is empty, so there are no entities to import.","实体 id 不合法：":"Invalid entity ID: "," 必须是非空字符串或字符串数组。":" must be a non-empty string or an array of strings.","掉落 select 必须是对象。省略或使用空对象表示所有生物。":"Drop select must be an object. Omit it or use an empty object to match every mob.","删除 select，或填写 name、nameRegex、tags。":"Remove select, or fill in name, nameRegex, or tags.","掉落 select 不支持这个字段，只按 name、nameRegex、tags 匹配。":"Drop select does not support this field. It matches by name, nameRegex, and tags only.","删除该字段。":"Remove this field.","必须是字符串。":"Must be a string.","填写自定义名字，或删除该字段。":"Enter a custom name or remove this field.","填写 Java 正则表达式，或删除该字段。":"Enter a Java regular expression or remove this field.","必须是字符串数组。":"Must be an array of strings.","例如 [\"boss\"]，或删除该字段。":"For example, [\"boss\"], or remove this field.","同时设置了 entity 和 entities，导出按 entities 列表处理。":"Both entity and entities are set. Export uses the entities list.","保留 entity 声明一个实体，或 entities 声明多个实体。":"Keep entity to declare one entity, or use entities to declare several.","<li class=\"empty\">还没有实体，点“新建”建一个。</li>":"<li class=\"empty\">No entities yet. Click \"New\" to create one.</li>","<div class=\"group-title\">匹配生物 select（可留空）</div>":"<div class=\"group-title\">Match mobs with select (optional)</div>","<p class=\"hint\">留空 = 文件内所有生物都掉；掉落只在死亡时结算，只按身份匹配。</p>":"<p class=\"hint\">Leave blank to match every mob in the file. Drops are rolled only at death and match identity only.</p>","<p>点左上角的“新建”建一个空白实体，或选择模板开始。</p></div>":"<p>Click \"New\" in the top-left to create a blank entity or choose a template.</p></div>","<p class=\"hint\">还没有实体。先在左边「新建」一个。</p>":"<p class=\"hint\">No entities yet. Create one with \"New\" on the left.</p>","<p class=\"hint\">当前 goals 权重：":"<p class=\"hint\">Current goals weight: ","<p class=\"empty\">还没有实体。先在左边「新建」一个。</p>":"<p class=\"empty\">No entities yet. Create one with \"New\" on the left.</p>","<h4>实体 → 文件</h4><ul class=\"mini-list\">":"<h4>Entity to file</h4><ul class=\"mini-list\">","点左侧「新建」创建空白实体或选择模板。":"Click \"New\" on the left to create a blank entity or choose a template.","旧字段已从规则中移除，当前导出不会包含它。":"Legacy fields were removed from the rules and will not appear in the current export.","\">创建此模板</button></div>":"\">Create template</button></div>","<p class=\"hint\">不带命名空间时按 minecraft 处理。空白实体按上面的 id 创建。</p>":"<p class=\"hint\">IDs without a namespace use minecraft. The blank entity uses the ID above.</p>","<div class=\"modal-sep\"><span>模板</span></div>":"<div class=\"modal-sep\"><span>Templates</span></div>","<p class=\"hint\">选择模板会立即创建对应实体；同 id 已存在时可确认覆盖。</p>":"<p class=\"hint\">Choosing a template creates its entity immediately. Confirm to replace an existing ID.</p>","<span class=\"hint\">可拖入多个 JSON 文件，也可拖入数据包文件夹中的 JSON</span>":"<span class=\"hint\">Drop multiple JSON files here, or drop JSON files from a data pack folder</span>","<label class=\"btn primary\" for=\"file-input\">选择多个 JSON 文件…</label>":"<label class=\"btn primary\" for=\"file-input\">Choose multiple JSON files...</label>","<label class=\"btn\" for=\"folder-input\">导入文件夹…</label>":"<label class=\"btn\" for=\"folder-input\">Import folder...</label>","<li>支持 <code>data/&lt;ns&gt;/spell_casters/</code> 路径，也支持文件用 <code>entity</code> 或 <code>entities</code> 声明实体</li>":"<li>Supports <code>data/&lt;ns&gt;/spell_casters/</code> paths and entity declarations with <code>entity</code> or <code>entities</code></li>","文件读取失败。":"File read failed.","（未命名文件）":"(unnamed file)","非 JSON 文件":"Non-JSON file","只导入 JSON 文件。":"Only JSON files are imported.","批量导入时跳过工程文件。":"Project files are skipped during batch import.","文件内重复":"Duplicate within import","导入冲突 · ":"Import conflicts: "," 个实体已存在":" existing entities","<p class=\"modal-note\">选择如何处理当前工程里同 id 的实体。</p>":"<p class=\"modal-note\">Choose how to handle entities with IDs already in the current project.</p>","<button class=\"btn primary\" data-act=\"import-conflict\" data-choice=\"overwrite\">全部覆盖</button>":"<button class=\"btn primary\" data-act=\"import-conflict\" data-choice=\"overwrite\">Replace all</button>","<button class=\"btn\" data-act=\"import-conflict\" data-choice=\"skip\">跳过已存在项</button>":"<button class=\"btn\" data-act=\"import-conflict\" data-choice=\"skip\">Skip existing items</button>","<button class=\"btn\" data-act=\"import-conflict\" data-choice=\"cancel\">取消导入</button>":"<button class=\"btn\" data-act=\"import-conflict\" data-choice=\"cancel\">Cancel import</button>","<details><summary>查看冲突实体</summary><ul class=\"mini-list\">":"<details><summary>View conflicts</summary><ul class=\"mini-list\">","当前工程":"Current project","覆盖现有实体":"Replace existing entity","已存在实体":"Existing entity","<details><summary>成功实体</summary><ul class=\"mini-list\">":"<details><summary>Imported entities</summary><ul class=\"mini-list\">","<details><summary>被覆盖项</summary><ul class=\"mini-list\">":"<details><summary>Replaced items</summary><ul class=\"mini-list\">","<details><summary>跳过文件 · ":"<details><summary>Skipped files: ","，":", ","：":": ","</code> · 已存在项按选择跳过</li>":"</code> - Skipped as an existing item</li>","<details><summary>迁移警告 · ":"<details><summary>Migration warnings: "," 条</summary><ul class=\"mini-list\">":" warnings</summary><ul class=\"mini-list\">","<details open><summary>失败文件 · ":"<details open><summary>Failed files: "," 个</summary><ul class=\"mini-list\">":" files</summary><ul class=\"mini-list\">","</code>：":"</code>: ","导入结果":"Import results","个成功实体":" entities imported","个跳过文件":" files skipped","条警告":" warnings","个失败文件":" failed files","<div class=\"modal-acts\"><button class=\"btn\" data-act=\"modal-close\">完成</button>":"<div class=\"modal-acts\"><button class=\"btn\" data-act=\"modal-close\">Done</button>","<button class=\"btn\" data-act=\"show-import-check\">打开检查面板</button></div>":"<button class=\"btn\" data-act=\"show-import-check\">Open check panel</button></div>","entity 必须是实体 id 字符串。":"entity must be an entity ID string.","开发入口未内联翻译，语言切换请用 dist/ 里的单文件版本":"Dev entry has no inlined translations; use the single-file build in dist/ to switch language.","entity 写单个 id；entities 用逗号分隔多个 id；两者都留空时按导出路径推断归属。":"Put one id in entity; separate multiple ids with commas in entities; leave both empty to infer ownership from the export path.","还没有实体，点“新建”建一个，或从示范模板开始。":"No entities yet. Click \"New\" to create one, or pick a template.","没有实体匹配“":"No entities match \"","个错误\">":"errors\">","个警告\">":"warnings\">","条提示\">":"notes\">","自定义":"Custom","错误":"Errors","警告":"Warnings","提示":"Notes","全部通过":"All clear","已按过滤隐藏":"Hidden by filter:","条":"warnings","没有发现问题，可以直接导出。":"No problems found. You can export.","当前过滤下没有诊断。切到「全部」看看。":"No diagnostics under the current filter. Switch to \"All\" to see everything.","跳到这个字段 →":"Jump to this field →","默认":"Default","没有匹配「":"No fields match \"","」的字段。试试英文键名，比如 cooldown、world、drops、variant。":"\". Try an English key name, such as cooldown, world, drops or variant.","不在内置列表":"Not in the built-in list","\" title=\"点击展开 / 收起这一条\">法术 spell ▾":"\" title=\"Click to expand / collapse this spell\">Spell ▾","\" title=\"从内置法术表里挑一个\">选法术":"\" title=\"Pick a spell from the built-in list\">Choose spell","\" title=\"删除这一条\">×":"\" title=\"Remove this spell\">×","positionMode 只决定法术“看向哪里”，施法起点永远是施法者本身。":"positionMode only decides where the spell looks; the cast always starts from the caster itself.","写在 target 层不会生效，解析器只读 filters 里的。":"on the target object is ignored; the parser only reads filters.","过滤器 filters":"Filters","放置 placement":"Placement","。血量区间由变体的 select 决定，这里不再提供 healthBelow / healthAbove；下面只做距离、环境和世界等额外限制。":". The health range comes from the variant's select; healthBelow / healthAbove are no longer offered here. The fields below only add distance, environment and world restrictions.","这个变体的施法里还有旧版写下的 conditions 血量（healthBelow / healthAbove）。控件已隐藏，导出时仍会原样保留；不需要的话可以删掉。":"This variant's spells still contain legacy health conditions (healthBelow / healthAbove). The controls are hidden, but the values are kept in the export. Remove them if you do not need them.","\">删掉这两项":"\">Remove these two","自身 self":"Self","世界 world":"World","world 里出现不认识的键会直接报错，整条施法被丢掉；没有天空光照的维度（下界、末地）永远匹配不上 time。":"An unknown key inside world is a hard error and drops the whole spell. Dimensions without sky light (the Nether, the End) never match time.","\" data-template=\"phase\">+ 加一段阶段演出 onPhase":"\" data-template=\"phase\">+ Add phase effect onPhase","震屏 shake":"Shake","爆裂 burst":"Burst","召唤 summon":"Summon","\">去掉召唤":"\">Remove summon","\" data-template=\"summon\">+ 加召唤":"\" data-template=\"summon\">+ Add summon","\" title=\"删除这条掉落\">×":"\" title=\"Remove this drop\">×","item 与 lootTable 二选一，两个都写或都不写都会被丢掉。":"Set either item or lootTable. If both or neither are set, the drop is discarded.","变体已经匹配过生物，这里的规则不需要 select。":"The variant has already matched the mob; rules here do not need select.","\">+ 加一条掉落":"\">+ Add a drop","掉落规则":"Drop rule","期望":"Expected","件":"items","\" title=\"删除这条规则\">×":"\" title=\"Remove this rule\">×","至少要填 name / nameRegex / tags / healthBelow / healthAbove / tamed 之一，否则这条会被丢掉。":"Set at least one of name / nameRegex / tags / healthBelow / healthAbove / tamed; otherwise this variant is discarded.","阶段变体的旧掉落规则（已隐藏编辑器）":"Legacy phase-variant drop rules (editor hidden)","这个变体里还有旧版写下的":"This variant still has","条掉落规则。它们只在死亡（血量 0%）瞬间、这个变体生效时结算，不是掉到这段血就掉；隐藏后仍会原样导出，不需要可以删掉。":"legacy drop rules. They are rolled only at death (0% health), if this variant is active at that moment — not when health reaches this phase. They stay in the export unless removed.","条变体掉落":"variant drops","变体自己的掉落":"This variant's drops","只在生物死亡时结算；变体已经匹配过，不需要再写 select。":"Rolled only when the mob dies; the variant has already matched, so select is not needed.","\">+ 加一条变体掉落":"\">+ Add a variant drop","变体自己的主动施法":"This variant's active spells","血量区间由 select 决定（":"The health range comes from select (","）；下面每条施法里的条件只做距离 / 环境 / 世界等额外限制，不再重复设血量。":"); the conditions on each spell below only add distance, environment or world limits, not another health check.","\" title=\"上移（更靠前，优先级更高）\">↑":"\" title=\"Move up (earlier, higher priority)\">↑","\" title=\"下移（优先级更低）\">↓":"\" title=\"Move down (lower priority)\">↓","\" title=\"复制这个变体\">⧉":"\" title=\"Duplicate this variant\">⧉","\" title=\"删除这个变体\">×":"\" title=\"Remove this variant\">×","\">+ 添加":"\">+ Add","触发器（单个对象，变体没写时回落根层）":"Triggers (single objects; a variant that omits one falls back to the root)","还没有选中实体":"No entity selected","点左上角的“新建”建一个空白实体，或从里面的示范模板开始。":"Click \"New\" in the top-left corner to create a blank entity, or pick one of the templates.","true 只移除原版近战 / 远程攻击 goal（含僵尸、溺尸等子类），目标选择和本模组的施法都保留；变体里可以单独覆盖。":"true removes only the vanilla melee / ranged attack goals (including zombie and drowned subclasses); target selection and this mod's spells stay. Variants can override it individually.","有":"This mob has","条按血量划分的阶段变体，不显示掉落编辑：掉落只在死亡瞬间结算，配在阶段里会让人以为掉到这段血就掉东西。确实需要某个阶段死亡时额外掉落，导出后改 JSON 的 variants[i].dropRules。":"health-based phase variants, so drop editing is hidden: drops are rolled only at death, and putting them on a phase makes it look like they drop at that health threshold. If a phase really needs extra death drops, export and edit variants[i].dropRules in the JSON.","\">+ 加一条规则":"\">+ Add a rule","点标题可折叠单条。同一组（同样的 tags / 名字 / 驯服条件）里越靠前越深。":"Click a title to collapse a variant. Within one group (same tags / name / tamed condition), the earlier entry is the deeper phase.","\">全部展开":"\">Expand all","\">全部收起":"\">Collapse all","根层 bossBar 设成了「":"The root bossBar is set to \"","」；下面留「跟随上层」的变体会回落到它。":"\"; variants left on \"Follow parent\" fall back to it.","还没有变体。变体按顺序匹配，第一条命中即生效；同一个体要分阶段时，越深的阶段写越前面。":"No variants yet. Variants match in order and the first match wins; when one mob has several phases, write the deepest phase first.","同组按血量排序":"Sort each group by health","\">+ 添加变体":"\">+ Add variant","没有匹配的法术。直接在上面那个输入框里手输 id 也行。":"No matching spells. You can also type an id directly in the input above.","列表来自 irons_spellbooks 1.20.1-3.16.3 的语言文件，只用来显示和检索，不校验注册表。别的模组的法术直接在编辑区手输 id。":"The list comes from the irons_spellbooks 1.20.1-3.16.3 language files. It is for display and search only, not registry validation. For spells from other mods, type the id directly in the editor.","主动 goals ·":"Active goals ·","触发器 ·":"Triggers ·","title=\"只统计左边选中的这个生物，跟着选择变\">当前实体":"\" title=\"Count only the mob selected on the left; follows the selection\">Current entity","title=\"整个工程合计\">整包":"\" title=\"Counts for the whole project\">Whole pack","还没有实体。先在左边「新建」一个，或从里面的示范模板开始。":"No entities yet. Create one with \"New\" on the left, or pick a template.","这一派还没有法术。":"No spells in this school yet.","—— 不在内置列表里，确认拼写或确实是别的模组的法术":"— not in the built-in list; check the spelling or confirm it belongs to another mod","没有未知法术。":"No unknown spells.","根层 主动":"Root active","规则":"rules","没有变体 —— 所有阶段都用根层的规则。":"No variants — every phase uses the root rules.","生物与变体":"Mobs and variants","没有匹配的生物或变体。":"No matching mobs or variants.","可以搜实体 id（wither_skeleton）、中文名（骷髅）或变体 tag（boss）。":"Search by entity id (wither_skeleton), display name (wither skeleton) or variant tag (boss).","生物与变体还没有实体。":"Mobs and variantsNo entities yet.","根层 rules":"Root rules","根":"Root","触发":"triggers","没命中任何变体时用它 · 法术":"Used when no variant matches · spells","种":"types","title=\"展开所有变体的法术表\">全部展开":"title=\"Expand every variant's spell list\">Expand all","title=\"收起所有变体的法术表\">全部收起":"title=\"Collapse every variant's spell list\">Collapse all","这个生物没有变体 —— 所有阶段都用根层的规则。":"This mob has no variants — every phase uses the root rules.","▾学派分布":"▾School breakdown","个学派 · 点某一派看法术":"schools · click one to see its spells","还没写施法条目。":"No spell entries yet.","施法类型":"Cast types","没有":"None","风险":"Risk","不在内置列表里的法术":"Spells outside the built-in list","这一阶段没有主动施法。":"This phase has no active spells.","当前血量命中":"Current health match","从满血掉到这里会锁定":"Locked when health falls here","原版攻击":"Vanilla attacks","这一阶段生效的主动施法":"Active spells in this phase","血量区间生效变体从满血掉下来":"Health rangeActive variantLocked from full health","驯服 tamedfalsetrue":"Tamedfalsetrue","血量 100%":"Health 100%","滑杆只看“当前血量命中哪一个”，不会保留历史。下面这张表按 SpellCasterRules.effectiveIndex 算从满血掉到 0% 的过程：相邻 5% 结果相同的已经合并成区间，只有生效变体或锁定状态变化时才另起一行。":"The slider only looks at which variant matches the current health; it keeps no history. The table below follows SpellCasterRules.effectiveIndex from full health down to 0%: adjacent 5% steps with the same result are merged, and a new row starts only when the active variant or lock state changes.","文件大小":"FileSize","下载 zip":"Download zip","先改改":"Keep editing","放进 world/datapacks，/reload 之后还要执行 /spellmob resync 才会重新读这些文件。":"Put the zip in world/datapacks. After /reload you must also run /spellmob resync so these files are read again.","所有操作都只改当前工程里的数据，改完可以用 Ctrl+Z 撤销。":"Every action only changes data in the current project. You can undo with Ctrl+Z.","给所有实体追加一条主动施法":"Add an active spell to every entity","追加到 goals":"Append to goals","输入框可以手输别的模组的法术 id，也可以从下拉里挑内置的。追加的是 level 1 / cooldown 100 / priority 2，加完单独调。":"You can type a spell id from another mod or pick a built-in one. The new entry uses level 1 / cooldown 100 / priority 2; tune it afterwards.","把所有施法条目的某个数值改成同一个值":"Set one numeric field on every spell entry","套用冷却":"Apply cooldown","套用概率":"Apply chance","批量替换法术 id":"Replace a spell id everywhere","替换":"Replace","给所有变体加 sticky":"Add sticky to every variant","锁定阶段，掉血不退回":"Lock the phase; falling health does not revert it","全部加 sticky":"Add sticky to all","\">用这个模板":"\">Use this template","实体 id":"Entity id","不带命名空间时按 minecraft 处理；文件名就是 id 的路径部分。建空白实体就填 id 后点下面。":"Without a namespace, minecraft is assumed; the file name is the path part of the id. To create a blank entity, enter an id and click below.","新建空白实体":"Create blank entity","取消":"Cancel","或者从示范模板开始":"Or start from a template","模板会直接创建对应的实体；同 id 已存在时会问你要不要覆盖。":"A template creates the corresponding entity directly; if the same id already exists, you are asked whether to overwrite it.","确定删除":"Delete the entire file for","的整个文件吗？":"?","把文件拖到这里":"Drop a file here","或者":"or","选择文件…":"Choose file…","*.project.json —— 本工具保存的工程；v1.0.0 的工程和 SpellMob Studio 的工程也能读":"*.project.json — a project saved by this tool; v1.0.0 projects and SpellMob Studio projects also load","zombie.json —— 单个实体文件，文件名就是实体 id（放在 data/<ns>/spell_casters/ 里的那种）":"zombie.json — a single entity file; the file name is the entity id (the kind found in data/<ns>/spell_casters/)","zip 包不能直接导入，先解压再拿里面的 json":"A zip cannot be imported directly; unzip it and load one of the JSON files.","data//spell_casters/.json。文件名就是实体 id：data/minecraft/spell_casters/zombie.json 配置 minecraft:zombie。":"data//spell_casters/.json. The file name is the entity id: data/minecraft/spell_casters/zombie.json configures minecraft:zombie.","根目录直接是 pack.mcmeta 与 data//spell_casters/.json，不能再套一层文件夹，否则游戏读不到。":"The zip root must be pack.mcmeta and data//spell_casters/.json. Do not wrap them in another folder, or the game will not find them.","当前是内置表：":"This is the built-in table:","条，来自 irons_spellbooks 1.20.1-3.16.3 的语言文件。":"entries from the irons_spellbooks 1.20.1-3.16.3 language files.","装了附属模组、或想刷新版本时，在游戏里执行 /spellmob dump spells，把生成的":"When add-ons are installed, or you want a fresh version, run /spellmob dump spells in game and import the generated","config/spellmob-spells.txt 导入进来。":"config/spellmob-spells.txt.","条 + 上次导入的 dump：更新":"entries + the last imported dump: updated","条，新增":", added","条，共":",","条。":"total.","ISS 已禁用":"Disabled in ISS","没有匹配的法术。导入的 dump 里可能也没有这一条。":"No matching spells. The imported dump may not contain this one either.","导入 /spellmob dump spells 输出":"Import /spellmob dump spells output","恢复内置":"Restore built-in","点一行复制法术 id。标红的是 dump 里 enabled=false 的法术：ISS 不会加载它们，写进施法会被丢弃。":"Click a row to copy the spell id. Red rows are enabled=false in the dump: ISS will not load them, and casts using them are discarded.","在游戏里执行 /spellmob dump spells，然后把 config/spellmob-spells.txt 拖进来或粘贴内容。":"Run /spellmob dump spells in game, then drop config/spellmob-spells.txt here or paste its contents.","格式是 TSV，四列：id、castType、school、enabled。":"The format is TSV with four columns: id, castType, school, enabled.","第四列是 false 的法术会标红，并在校验里报错。":"Spells with false in the fourth column are marked red and reported as errors.","导入":"Import","当前法术表 = 内置 115 条 + 你导入的 dump。列表只用来显示和检索，不校验注册表；标红的法术在 ISS 配置里是 enabled=false。":"Current catalog = the 115 built-in spells + any imported dump. The list is only for display and search, not registry validation; red spells have enabled=false in the ISS config.","还没有实体，点“新建”建一个。":"No entities yet. Click \"New\" to create one.","匹配生物 select（可留空）":"Match mobs with select (optional)","留空 = 文件内所有生物都掉；掉落只在死亡时结算，只按身份匹配。":"Leave blank to match every mob in the file. Drops are rolled only at death and match identity only.","点左上角的“新建”建一个空白实体，或选择模板开始。":"Click \"New\" in the top-left to create a blank entity or choose a template.","还没有实体。先在左边「新建」一个。":"No entities yet. Create one with \"New\" on the left.","\">创建此模板":"\">Create template","不带命名空间时按 minecraft 处理。空白实体按上面的 id 创建。":"IDs without a namespace use minecraft. The blank entity uses the ID above.","模板":"Templates","选择模板会立即创建对应实体；同 id 已存在时可确认覆盖。":"Choosing a template creates its entity immediately. Confirm to replace an existing ID.","可拖入多个 JSON 文件，也可拖入数据包文件夹中的 JSON":"Drop multiple JSON files here, or drop JSON files from a data pack folder","选择多个 JSON 文件…":"Choose multiple JSON files...","导入文件夹…":"Import folder...","支持 data/<ns>/spell_casters/ 路径，也支持文件用 entity 或 entities 声明实体":"Supports data/<ns>/spell_casters/ paths and entity declarations with entity or entities","选择如何处理当前工程里同 id 的实体。":"Choose how to handle entities with IDs already in the current project.","全部覆盖":"Replace all","跳过已存在项":"Skip existing items","取消导入":"Cancel import","查看冲突实体":"View conflicts","成功实体":"Imported entities","被覆盖项":"Replaced items","跳过文件 ·":"Skipped files:","· 已存在项按选择跳过":"- Skipped as an existing item","迁移警告 ·":"Migration warnings:","失败文件 ·":"Failed files:","个":"files","完成":"Done","打开检查面板":"Open check panel","深渊庇佑":"Abyssal Shroud","腐蚀喷吐":"Acid Spit","猩红刺狱":"Acupuncture","天使之翼":"Angel Wings","奥术镣铐":"Arcane Shackle","万箭齐发":"Arrow Volley","飞升":"Ascension","闪电球":"Ball Lightning","黑洞":"Black Hole","烈焰风暴":"Blaze Storm","生命祝福":"Blessing of Life","枯萎术":"Blight","暴风雪":"Blizzard","猩红之刺":"Blood Needles","猩红斩击":"Blood Slash","血步":"Blood Step","烈焰冲锋":"Burning Dash","苦力怕之环":"Chain Creeper","连锁闪电":"Chain Lightning","超负荷":"Charge","净化":"Cleanse","再生云域":"Cloud of Regeneration","刺骨寒风":"Cone of Cold","法术反制":"Counterspell","苦力怕复仇":"Revenge of the Creeper","嗜血啃咬":"Devour","神圣打击":"Divine Smite","龙息":"Dragon's Breath","地震":"Earthquake","回响打击":"Echoing Strikes","邪术冲击波":"Eldritch Blast","电刑":"Electrocute","末影闪避":"Evasion","唤魔尖牙":"Fang Strike","尖牙漩涡":"Fang Swirl","尖牙之环":"Fang Ward","爆裂炽焰箭":"Fire Arrow","火焰吐息":"Fire Breath","火球术":"Fireball","火焰箭":"Firebolt","烟火四射":"Firecracker","萤火虫群":"Firefly Swarm","炽焰追踪弹幕":"Flaming Barrage","炽焰斩击":"Flaming Strike","神圣守护":"Fortify","霜步":"Frost Step","霜噬":"Frostbite","冰浪":"Frostwave","暴食":"Gluttony","引力分裂":"Gravity Fissure","强效治疗":"Greater Heal","曳光弹":"Guiding Bolt","呼啸之风":"Gust","急迫":"Haste","治疗":"Heal","治愈之环":"Healing Circle","止心术":"Heartstop","焰涌":"Heat Surge","霜降":"Ice Block","冰霜尖刺":"Ice Spikes","冰霜之墓":"Ice Tomb","冰锥":"Icicle","隐身术":"Invisibility","落雷":"Lightning Bolt","雷鸣长枪":"Lightning Lance","苦力怕迫击炮":"Lob Creeper","魔法箭":"Magic Arrow","魔法飞弹":"Magic Missile","岩浆炸弹":"Magma Bomb","橡肤":"Oakskin","位面视觉":"Planar Sight","口袋维度":"Pocket Dimension","毒箭射击":"Poison Arrow","毒雾喷射":"Poison Spray","毒液飞溅":"Poison Splash","传送门":"Portal","驱役亡灵":"Raise Dead","地狱浮现":"Raise Hell","冰霜射线":"Ray of Frost","血吸光束":"Ray of Siphoning","回溯":"Recall","纠缠根须":"Root","献祭":"Sacrifice","替罪羊":"Scapegoat","灼烧":"Scorch","幽匿之触":"Sculk Tentacles","暗影斩击":"Shadow Slash","护盾术":"Shield","震荡波":"Shockwave","迟缓":"Slow","雪球术":"Snowball","音爆":"Sonic Boom","幽冥锤":"Spectral Hammer","蛛毒之相":"Aspect of the Spider","星海落瀑":"Starfall","践踏":"Stomp","召唤末影箱":"Summon Ender Chest","召唤骏马":"Summon Horse","召唤北极熊":"Summon Polar Bear","召唤利剑":"Summon Swords","召唤恼鬼":"Summon Vex","烈阳射线":"Sunbeam","念力":"Telekinesis","传送术":"Teleport","投掷":"Throw","雷步":"Thunderstep","点石成掘":"Touch Dig","虚空之触":"Void Tentacles","伏特打击":"Volt Strike","火墙术":"Wall of Fire","圣灵":"Wisp","凋灵之首":"Wither Skull","悦灵":"Allay","美西螈":"Axolotl","蝙蝠":"Bat","蜜蜂":"Bee","骆驼":"Camel","鳕鱼":"Cod","狐狸":"Fox","青蛙":"Frog","发光鱿鱼":"Glow Squid","山羊":"Goat","羊驼":"Llama","哞菇":"Mooshroom","豹猫":"Ocelot","熊猫":"Panda","鹦鹉":"Parrot","北极熊":"Polar Bear","河豚":"Pufferfish","兔子":"Rabbit","鲑鱼":"Salmon","嗅探兽":"Sniffer","鱿鱼":"Squid","炽足兽":"Strider","蝌蚪":"Tadpole","热带鱼":"Tropical Fish","海龟":"Turtle","村民":"Villager","流浪商人":"Wandering Trader","雪傀儡":"Snow Golem","铁傀儡":"Iron Golem","行商羊驼":"Trader Llama","僵尸":"Zombie","尸壳":"Husk","溺尸":"Drowned","骷髅":"Skeleton","流浪者":"Stray","凋灵骷髅":"Wither Skeleton","僵尸村民":"Zombie Villager","幻翼":"Phantom","僵尸疣猪兽":"Zoglin","骷髅马":"Skeleton Horse","僵尸马":"Zombie Horse","苦力怕":"Creeper","蜘蛛":"Spider","洞穴蜘蛛":"Cave Spider","蠹虫":"Silverfish","末影人":"Enderman","末影螨":"Endermite","史莱姆":"Slime","岩浆怪":"Magma Cube","女巫":"Witch","唤魔者":"Evoker","幻术师":"Illusioner","卫道士":"Vindicator","掠夺者":"Pillager","劫掠兽":"Ravager","恼鬼":"Vex","守卫者":"Guardian","远古守卫者":"Elder Guardian","潜影贝":"Shulker","烈焰人":"Blaze","恶魂":"Ghast","疣猪兽":"Hoglin","猪灵":"Piglin","猪灵蛮兵":"Piglin Brute","僵尸猪灵":"Zombified Piglin","凋灵":"Wither","末影龙":"Ender Dragon","监守者":"Warden","巨人":"Giant","巫妖":"Lich","娜迦":"Naga","雪怪首领":"Alpha Yeti","牛头人":"Minotaur","九头蛇":"Hydra","砷 ghast":"Ur Ghast","冰雪女王":"Snow Queen","武装巨人":"Armored Giant","骑士幽魂":"Knight Phantom","伊格尼斯":"Ignis","先驱者":"The Harbinger","末影傀儡":"Ender Golem"} || {}; } catch (error) { translations = {}; }
+  var originals = new WeakMap();
+  var language = "zh";
+  var originalTitle = document.title;
+  var oneCharacterLabels = ["无", "猫", "鸡", "牛", "驴", "马", "骡", "猪", "羊", "狼"];
+  var translationKeys = Object.keys(translations).filter(function (key) {
+    return key.length > 1 || oneCharacterLabels.indexOf(key) >= 0;
+  }).sort(function (a, b) { return b.length - a.length; });
+  var hasTranslations = translationKeys.length > 0;
+  if (!hasTranslations) {
+    var devToggle = document.getElementById("lang-toggle");
+    if (devToggle) {
+      devToggle.disabled = true;
+      devToggle.textContent = "中文 / English · 中文";
+      devToggle.title = "开发入口未内联翻译，语言切换请用 dist/ 里的单文件版本";
+    }
+  }
+  function translated(value) {
+    var result = value;
+    translationKeys.forEach(function (key) {
+      if (result.indexOf(key) >= 0) result = result.split(key).join(translations[key]);
+    });
+    return result;
+  }
+  function applyNode(node) {
+    if (node.nodeType === 3) {
+      if (!originals.has(node)) originals.set(node, node.nodeValue);
+      var source = originals.get(node);
+      var trimmed = source.trim();
+      if (language === "en" && trimmed && translated(trimmed) !== trimmed) {
+        var start = source.indexOf(trimmed);
+        var nextValue = source.slice(0, start) + translated(trimmed) + source.slice(start + trimmed.length);
+        if (node.nodeValue !== nextValue) node.nodeValue = nextValue;
+      } else if (language === "zh" && node.nodeValue !== source) node.nodeValue = source;
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    ["title", "placeholder", "aria-label"].forEach(function (attribute) {
+      if (!node.hasAttribute(attribute)) return;
+      var source = node.getAttribute("data-i18n-original-" + attribute);
+      if (source === null) {
+        source = node.getAttribute(attribute);
+        node.setAttribute("data-i18n-original-" + attribute, source);
+      }
+      node.setAttribute(attribute, language === "en" ? translated(source) : source);
+    });
+    Array.prototype.forEach.call(node.childNodes, applyNode);
+  }
+  function setLanguage(next, remember) {
+    language = next === "en" ? "en" : "zh";
+    document.documentElement.lang = language === "en" ? "en" : "zh-CN";
+    document.title = language === "en" ? translated(originalTitle) : originalTitle;
+    applyNode(document.body);
+    var button = document.getElementById("lang-toggle");
+    if (button) button.textContent = language === "en" ? "Chinese / English · EN" : "中文 / English · 中文";
+    if (remember) {
+      try { localStorage.setItem("spellmob-generator.lang", language); } catch (error) { /* file:// storage can be disabled */ }
+    }
+  }
+  var query = /(?:^|[?&])lang=(en|zh)(?:&|$)/i.exec(location.search);
+  var preferred = query ? query[1].toLowerCase() : "";
+  if (!preferred) {
+    try { preferred = localStorage.getItem("spellmob-generator.lang") || "zh"; } catch (error) { preferred = "zh"; }
+  }
+  root.SMGEN = root.SMGEN || {};
+  root.SMGEN.I18N = {
+    language: function () { return language; },
+    set: function (next) { setLanguage(next, true); },
+    toggle: function () { setLanguage(language === "en" ? "zh" : "en", true); }
+  };
+  setLanguage(preferred, !!query);
+  new MutationObserver(function (records) {
+    records.forEach(function (record) {
+      if (record.type === "childList") Array.prototype.forEach.call(record.addedNodes, applyNode);
+      else applyNode(record.target);
+    });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  if (/(?:^|[?&])selftest=1(?:&|$)/.test(location.search)) {
+    setTimeout(function () {
+      var labels = [
+        document.querySelector(".brand-text b"), document.querySelector("[data-act='check-all']"),
+        document.querySelector("[data-tab='problems']"), document.querySelector("[data-tab='stats']"),
+        document.querySelector("[data-tab='sim']"), document.querySelector("[data-tab='help']"),
+        document.querySelector("[data-tab='files']"), document.querySelector("#f-name").closest("label"),
+        document.querySelector("#f-version").closest("label"), document.querySelector("#f-mode").closest("label")
+      ].map(function (element) { return element ? element.textContent.trim() : ""; });
+      var result = {
+        lang: document.documentElement.lang,
+        errors: root.__uncaughtErrors || [],
+        entityCount: document.querySelectorAll("#entity-list .entity").length,
+        hasLanguageButton: !!document.getElementById("lang-toggle"),
+        labels: labels,
+        labelsAreEnglish: labels.length === 10 && labels.every(function (label) { return !/[\u3400-\u9fff]/.test(label); })
+      };
+      var output = document.createElement("pre");
+      output.id = "acceptance-result";
+      output.textContent = JSON.stringify(result);
+      document.body.appendChild(output);
+    }, 250);
+  }
+})(window, document);
 
 </script>
 </body>
