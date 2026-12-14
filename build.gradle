@@ -59,8 +59,11 @@ dependencies {
     // The full jar is used instead of the ":api" classifier on purpose: MagicData cannot be used
     // without a SyncedSpellData instance (initiateCast NPEs otherwise) and that class is not part
     // of the published API surface.
-    compileOnly "io.redspace.ironsspellbooks:irons_spellbooks:${irons_spells_version}"
-    runtimeOnly "io.redspace.ironsspellbooks:irons_spellbooks:${irons_spells_version}"
+    def localIss = file("libs/irons_spellbooks-${irons_spells_version}.jar")
+    def iss = localIss.isFile() ? files(localIss)
+            : "io.redspace.ironsspellbooks:irons_spellbooks:${irons_spells_version}"
+    compileOnly iss
+    runtimeOnly iss
 }
 
 tasks.withType(JavaCompile).configureEach {

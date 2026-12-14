@@ -1,14 +1,20 @@
 package spellmob.config;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.fml.loading.FMLPaths;
 import org.jetbrains.annotations.Nullable;
 import spellmob.util.Logs;
 
@@ -43,6 +49,9 @@ public final class SpellMobConfig {
     private static final ModConfigSpec.DoubleValue BOSS_BAR_RANGE;
     private static final ModConfigSpec.ConfigValue<List<? extends String>> BOSS_BAR_TAGS;
     private static final ModConfigSpec.BooleanValue BOSS_BAR_CAST_NAME;
+    private static final ModConfigSpec.BooleanValue CAST_BAR;
+    private static final ModConfigSpec.ConfigValue<String> CAST_BAR_COLOR;
+    private static final ModConfigSpec.DoubleValue CAST_BAR_RANGE;
     private static final ModConfigSpec.BooleanValue INTERRUPT_CHANNELS_ON_DAMAGE;
     private static final ModConfigSpec.IntValue GLOBAL_COOLDOWN;
     private static final ModConfigSpec.BooleanValue ADAPTIVE_ENABLED;
@@ -71,12 +80,12 @@ public final class SpellMobConfig {
     private static final ModConfigSpec.DoubleValue PETS_CAST_RANGE;
     private static final ModConfigSpec.BooleanValue PETS_SHARE_OWNER_MANA;
     private static final ModConfigSpec.DoubleValue PETS_MANA_MULTIPLIER;
-    private static final ModConfigSpec.IntValue PETS_MANA_PERCENT;
     private static final ModConfigSpec.ConfigValue<List<? extends String>> PETS_CAST_PRIORITY_OVERRIDES;
     private static final ModConfigSpec.BooleanValue BOSS_RESET_ON_ESCAPE;
     private static final ModConfigSpec.DoubleValue BOSS_ESCAPE_RADIUS;
     private static final ModConfigSpec.IntValue BOSS_ESCAPE_GRACE;
     private static final ModConfigSpec.BooleanValue BOSS_ALLOW_WEATHER;
+    private static final ModConfigSpec.BooleanValue BOSS_SUMMON_FRIENDLY_FIRE;
     private static final ModConfigSpec.ConfigValue<String> PLAYER_CIRCLE;
     private static final ModConfigSpec.ConfigValue<String> PLAYER_CIRCLE_TAG;
     private static final ModConfigSpec.DoubleValue PLAYER_CIRCLE_RADIUS;
@@ -84,10 +93,20 @@ public final class SpellMobConfig {
     private static final ModConfigSpec.ConfigValue<String> PLAYER_CIRCLE_LEVEL;
     private static final ModConfigSpec.IntValue PLAYER_LEVEL_MIN_TICKS;
 
+    private static final ModConfigSpec.BooleanValue GAZE_ENABLED;
+    private static final ModConfigSpec.DoubleValue GAZE_DISTANCE;
+    private static final ModConfigSpec.IntValue GAZE_INTERVAL_TICKS;
+    private static final ModConfigSpec.DoubleValue GAZE_HOLD_SECONDS;
+    private static final ModConfigSpec.DoubleValue GAZE_LINGER_SECONDS;
+    private static final ModConfigSpec.BooleanValue GAZE_SHOW_ICONS;
+    private static final ModConfigSpec.BooleanValue GAZE_REQUIRE_SNEAK_FOR_DETAIL;
+    private static final ModConfigSpec.BooleanValue GAZE_ICON_ONLY_WHEN_STANDING;
+
     public static final ModConfigSpec SPEC;
 
     /** Set after the first invalid colour so the log does not repeat every frame. */
     private static boolean WARNED_BOSS_BAR_COLOR;
+    private static boolean warnedCastBarColor;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -221,15 +240,33 @@ public final class SpellMobConfig {
         PETS_SHARE_OWNER_MANA = builder.comment("Pets spend their owner's mana to cast.",
                         "（宠物施法消耗主人的法力）")
                 .define("shareOwnerMana", true);
-        PETS_MANA_MULTIPLIER = builder.comment("Multiplier applied to the mana cost a pet pays.",
-                        "（宠物施法时法力消耗的倍率）")
+        PETS_MANA_MULTIPLIER = builder.comment("Multiplier applied to the mana cost a pet pays (0.5 = half cost, 0 = free).",
+                        "（宠物施法时法力消耗的倍率，0.5 表示半价，0 表示免费）")
                 .defineInRange("manaCostMultiplier", 1.0D, 0.0D, 4.0D);
-        PETS_MANA_PERCENT = builder.comment("Percentage of the mana cost a pet actually pays (100 = full cost).",
-                        "（宠物施法实际消耗的法力百分比，100 表示全额，0 表示免费）")
-                .defineInRange("manaCostPercent", 100, 0, 400);
         PETS_CAST_PRIORITY_OVERRIDES = builder.comment("Per entity type cast priority, e.g. \"minecraft:wolf=2\" (lower runs first).",
                         "（按生物类型单独设置宠物施法优先级，例如 \"minecraft:wolf=2\"；没列出的用 castPriority）")
                 .defineList("castPriorityOverrides", List.<String>of(), value -> value instanceof String);
+        builder.pop();
+
+        builder.comment("Owner-only pet spell panel.", "（仅主人可见的宠物法术凝视面板）").push("gaze");
+        GAZE_ENABLED = builder.comment("Show learned spells when the owner looks at a pet.")
+                .define("enabled", true);
+        GAZE_DISTANCE = builder.comment("Maximum gaze distance, in blocks.")
+                .defineInRange("distance", 4.0D, 0.0D, 128.0D);
+        GAZE_INTERVAL_TICKS = builder.comment("Ticks between idle gaze checks and panel refreshes.")
+                .defineInRange("intervalTicks", 3, 1, 200);
+        GAZE_HOLD_SECONDS = builder.comment("Seconds of continuous gaze before showing the panel (0 = immediate).")
+                .translation("spellmob.configuration.gaze.holdSeconds")
+                .defineInRange("holdSeconds", 3.0D, 0.0D, 30.0D);
+        GAZE_LINGER_SECONDS = builder.comment("Seconds to keep the panel after losing sight of the pet (0 = immediate).")
+                .translation("spellmob.configuration.gaze.lingerSeconds")
+                .defineInRange("lingerSeconds", 3.0D, 0.0D, 30.0D);
+        GAZE_SHOW_ICONS = builder.comment("Show spell icons, or school-coloured dots on clients without SpellMob.")
+                .define("showIcons", true);
+        GAZE_REQUIRE_SNEAK_FOR_DETAIL = builder.comment("Require sneaking to see spell details.")
+                .define("requireSneakForDetail", true);
+        GAZE_ICON_ONLY_WHEN_STANDING = builder.comment("Show the icon grid while standing when details require sneaking.")
+                .define("iconOnlyWhenStanding", true);
         builder.pop();
 
         builder.comment("How bosses behave when the fight is abandoned.",
@@ -248,6 +285,10 @@ public final class SpellMobConfig {
                         "Allow a phase show to change the weather and the time of day. Off by default: a data pack can then never disturb other players' builds.",
                         "（是否允许阶段演出修改天气与时间。默认关闭，避免数据包意外打扰别人的建筑与照明）")
                 .define("allowWeatherChange", false);
+        BOSS_SUMMON_FRIENDLY_FIRE = builder.comment(
+                        "Allow a boss's summons to damage their summoner.",
+                        "（是否允许 Boss 的召唤物伤害召唤者）")
+                .define("summonFriendlyFire", false);
         builder.pop();
 
         builder.comment("Filter out entities or dimensions.",
@@ -325,6 +366,12 @@ public final class SpellMobConfig {
                         "Turn this off to keep the plain mob name, for example when the bar is only a health display.",
                         "（施法时在血条名字后面显示“正在施放 xxx”；关掉后只显示生物名字）")
                 .define("bossBarCastName", true);
+        CAST_BAR = builder.comment("Show spell progress for mobs during timed casts.")
+                .define("castBar", true);
+        CAST_BAR_COLOR = builder.comment("Cast bar colour: auto, pink, blue, red, green, yellow, purple or white.")
+                .define("castBarColor", "auto");
+        CAST_BAR_RANGE = builder.comment("Players within this many blocks see the cast bar.")
+                .defineInRange("castBarRange", 48.0D, 8.0D, 128.0D);
         PLAYER_CIRCLE = builder.comment(
                         "Draw the casting circle under players too: off, all or tag.",
                         "'tag' only draws it for players carrying 'playerCircleTag'; players can never be interrupted, so the circle is purely informational.",
@@ -493,6 +540,38 @@ public final class SpellMobConfig {
         return (int) Math.max(min, Math.min(max, Math.round(scaled)));
     }
 
+    public static boolean gazeEnabled() {
+        return ready() && GAZE_ENABLED.get();
+    }
+
+    public static double gazeDistance() {
+        return ready() ? GAZE_DISTANCE.get() : 4.0D;
+    }
+
+    public static int gazeIntervalTicks() {
+        return ready() ? GAZE_INTERVAL_TICKS.get() : 3;
+    }
+
+    public static int gazeHoldTicks() {
+        return (int) Math.ceil((ready() ? GAZE_HOLD_SECONDS.get() : 3.0D) * 20.0D);
+    }
+
+    public static int gazeLingerTicks() {
+        return (int) Math.ceil((ready() ? GAZE_LINGER_SECONDS.get() : 3.0D) * 20.0D);
+    }
+
+    public static boolean gazeShowIcons() {
+        return ready() && GAZE_SHOW_ICONS.get();
+    }
+
+    public static boolean gazeRequireSneakForDetail() {
+        return ready() && GAZE_REQUIRE_SNEAK_FOR_DETAIL.get();
+    }
+
+    public static boolean gazeIconOnlyWhenStanding() {
+        return ready() && GAZE_ICON_ONLY_WHEN_STANDING.get();
+    }
+
     public static boolean defendOwner() {
         return !ready() || PETS_DEFEND_OWNER.get();
     }
@@ -575,16 +654,50 @@ public final class SpellMobConfig {
         return ready() && BOSS_ALLOW_WEATHER.get();
     }
 
+    public static boolean summonFriendlyFire() {
+        return ready() && BOSS_SUMMON_FRIENDLY_FIRE.get();
+    }
+
     public static boolean shareOwnerMana() {
         return !ready() || PETS_SHARE_OWNER_MANA.get();
     }
 
-    public static double petManaCostMultiplier() {
-        return ready() ? PETS_MANA_MULTIPLIER.get() : 1.0D;
+    private static boolean legacyManaPercentChecked;
+    private static double legacyManaPercentFold = 1.0D;
+
+    /** Folds the removed pets.manaCostPercent key into the multiplier once per session. */
+    public static void initLegacyManaPercent() {
+        if (legacyManaPercentChecked) {
+            return;
+        }
+        legacyManaPercentChecked = true;
+        try {
+            Path file = FMLPaths.CONFIGDIR.get().resolve("spellmob-common.toml");
+            if (!Files.isRegularFile(file)) {
+                return;
+            }
+            String text = Files.readString(file, StandardCharsets.UTF_8);
+            Matcher matcher = Pattern.compile("(?m)^\s*manaCostPercent\s*=\s*([0-9]+)\s*$").matcher(text);
+            if (!matcher.find()) {
+                return;
+            }
+            int percent = Integer.parseInt(matcher.group(1));
+            if (percent == 100) {
+                return;
+            }
+            legacyManaPercentFold = Math.max(0.0D, percent / 100.0D);
+            double effective = petManaCostMultiplier();
+            Logs.warn("pets.manaCostPercent is deprecated; its value {}% is folded into the pet mana cost for this session "
+                    + "(effective multiplier {}). Set manaCostMultiplier = {} in spellmob-common.toml and delete the old key.",
+                    percent, effective, effective);
+        } catch (Exception exception) {
+            Logs.warn("Could not inspect the legacy pets.manaCostPercent value: {}", exception.getMessage());
+        }
     }
 
-    public static int petManaCostPercent() {
-        return ready() ? PETS_MANA_PERCENT.get() : 100;
+    public static double petManaCostMultiplier() {
+        double configured = ready() ? PETS_MANA_MULTIPLIER.get() : 1.0D;
+        return configured * legacyManaPercentFold;
     }
 
     public static boolean isEntityBlacklisted(ResourceLocation id) {
@@ -682,6 +795,32 @@ public final class SpellMobConfig {
     /** @return whether the boss bar name shows the spell the mob is currently casting */
     public static boolean bossBarCastName() {
         return !ready() || BOSS_BAR_CAST_NAME.get();
+    }
+
+    public static boolean castBarEnabled() {
+        return !ready() || CAST_BAR.get();
+    }
+
+    /** @return the configured colour, or null to match the spell's school */
+    public static @Nullable BossEvent.BossBarColor castBarColor() {
+        String raw = ready() ? CAST_BAR_COLOR.get() : "auto";
+        String colour = raw.trim().toUpperCase(Locale.ROOT);
+        if (colour.equals("AUTO")) {
+            return null;
+        }
+        try {
+            return BossEvent.BossBarColor.valueOf(colour);
+        } catch (IllegalArgumentException exception) {
+            if (!warnedCastBarColor) {
+                warnedCastBarColor = true;
+                Logs.warn("Unknown presentation.castBarColor '{}', using purple", raw);
+            }
+            return BossEvent.BossBarColor.PURPLE;
+        }
+    }
+
+    public static double castBarRange() {
+        return ready() ? CAST_BAR_RANGE.get() : 48.0D;
     }
 
     /** @return the player circle mode, {@code "off"}/{@code "all"}/{@code "tag"} normalized to lower case */

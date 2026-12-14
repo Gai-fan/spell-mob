@@ -445,7 +445,7 @@ public final class CastingPresentation {
      * resource, so it is consulted before giving up.</p>
      */
     @Nullable
-    private static SchoolType schoolOf(AbstractSpell spell) {
+    static SchoolType schoolOf(AbstractSpell spell) {
         try {
             SchoolType school = spell.getSchoolType();
             if (school != null) {

@@ -102,6 +102,10 @@ public final class CasterBossBar {
         }
     }
 
+    public boolean visible() {
+        return this.bar != null && this.bar.isVisible();
+    }
+
     /** Removes the bar from every player, for example when the mob unloads. */
     public void remove() {
         hide();
@@ -119,9 +123,14 @@ public final class CasterBossBar {
             return base;
         }
         AbstractSpell spell = null;
+        int level = 1;
         ISpellCaster caster = SpellCasterAttachments.peek(mob);
         if (caster != null) {
             spell = caster.castingSpell();
+            var definition = caster.castingDefinition();
+            if (definition != null) {
+                level = definition.level();
+            }
         }
         if (spell == null) {
             return base;
@@ -129,7 +138,7 @@ public final class CasterBossBar {
         return Component.empty()
                 .append(base)
                 .append(" ")
-                .append(Component.translatable("spellmob.boss_bar.casting", spell.getDisplayName(null)));
+                .append(Component.translatable("spellmob.boss_bar.casting", spell.getDisplayName(null), level));
     }
 
     private boolean shouldShow() {

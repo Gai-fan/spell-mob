@@ -25,7 +25,7 @@ import spellmob.util.JsonHelper;
  * <p>Instances are immutable and shared by every mob that uses the same data pack entry.</p>
  *
  * @param spellId           id of the Iron's Spellbooks spell
- * @param level             spell level, clamped to the spell's maximum
+ * @param level             spell level, clamped to 1..10 and to the spell maximum when cast
  * @param cooldownTicks     cooldown in ticks, negative means "use the spell's own cooldown"
  * @param priority          goal priority, clamped to 0..9
  * @param range             maximum distance to the target, in blocks
@@ -130,7 +130,7 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
             }
         }
 
-        int level = Math.max(1, Math.min(spell.getMaxLevel(), JsonHelper.optInt(json, "level", 1)));
+        int level = Math.max(1, Math.min(10, JsonHelper.optInt(json, "level", 1)));
         return new SpellCastDefinition(
                 spellId,
                 level,
@@ -288,7 +288,8 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
     }
 
     private static final Set<String> WORLD_KEYS = Set.of(
-            "time", "timeOfDay", "weather", "moonPhase", "dimension", "difficulty", "minDay");
+            "time", "timeOfDay", "weather", "moonPhase", "dimension", "difficulty", "minDay",
+            "biome", "biomeTag", "structure");
 
     private static CastConditions parseConditions(JsonObject json, String where) {
         JsonElement element = json.get("conditions");
@@ -303,6 +304,10 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
                 "maxTargetDistance", "self", "target", "world");
         JsonObject self = readObject(object, "self");
         JsonObject target = readObject(object, "target");
+        if (target != null) {
+            JsonHelper.warnUnknown(target, where + ".conditions.target", "minTargetDistance",
+                    "maxTargetDistance", "healthBelow", "healthAbove", "isPlayer");
+        }
         double healthBelow = object.has("healthBelow") ? JsonHelper.optDouble(object, "healthBelow", 1.0D)
                 : self != null ? JsonHelper.optDouble(self, "healthBelow", 1.0D) : 1.0D;
         double healthAbove = object.has("healthAbove") ? JsonHelper.optDouble(object, "healthAbove", 0.0D)
@@ -315,7 +320,19 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
                 : target != null ? JsonHelper.optDouble(target, "maxTargetDistance", Double.MAX_VALUE)
                 : Double.MAX_VALUE;
         WorldConditions world = parseWorld(readObject(object, "world"), where);
-        return new CastConditions(healthBelow, healthAbove, minDistance, maxDistance, world, parseSelf(self));
+        return new CastConditions(healthBelow, healthAbove, minDistance, maxDistance, world,
+                parseSelf(self), parseTargetIsPlayer(target, where));
+    }
+
+    private static @Nullable Boolean parseTargetIsPlayer(@Nullable JsonObject target, String where) {
+        JsonElement flag = target == null ? null : target.get("isPlayer");
+        if (flag == null || flag.isJsonNull()) {
+            return null;
+        }
+        if (!flag.isJsonPrimitive() || !flag.getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalArgumentException(where + ": 'target.isPlayer' must be a boolean");
+        }
+        return flag.getAsBoolean();
     }
 
     private static WorldConditions parseWorld(@Nullable JsonObject object, String where) {
@@ -388,7 +405,27 @@ public record SpellCastDefinition(ResourceLocation spellId, int level, int coold
             }
         }
         return new WorldConditions(time, weather, moonPhase, dimensions, difficulty,
-                JsonHelper.optInt(object, "minDay", 0));
+                JsonHelper.optInt(object, "minDay", 0),
+                readWorldIds(object, "biome", where),
+                readWorldIds(object, "biomeTag", where),
+                readWorldIds(object, "structure", where));
+    }
+
+    private static @Nullable Set<ResourceLocation> readWorldIds(JsonObject object, String key, String where) {
+        if (!object.has(key)) {
+            return null;
+        }
+        String field = where + ": 'world." + key + "'";
+        Set<ResourceLocation> ids = new LinkedHashSet<>();
+        for (String raw : readStringList(object.get(key), field)) {
+            String value = key.equals("biomeTag") && raw.startsWith("#") ? raw.substring(1) : raw;
+            ResourceLocation id = ResourceLocation.tryParse(value);
+            if (id == null || id.getPath().isEmpty()) {
+                throw new IllegalArgumentException(field + " contains invalid id '" + raw + "'");
+            }
+            ids.add(id);
+        }
+        return ids;
     }
 
     private static SelfConditions parseSelf(@Nullable JsonObject self) {

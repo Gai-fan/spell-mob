@@ -119,7 +119,7 @@ public final class SpellMobCommands {
         int count = 0;
         for (Entity entity : targets) {
             if (entity instanceof Mob mob && SpellCasterAttachments.get(mob) instanceof SpellCaster caster) {
-                caster.clearScrollCooldown();
+                caster.learned().clearScrollCooldown();
                 count++;
             }
         }
@@ -260,7 +260,7 @@ public final class SpellMobCommands {
             definitions.addAll(rules.resolve(index).goals());
         }
         if (caster != null) {
-            definitions.addAll(caster.learnedDefinitions());
+            definitions.addAll(caster.learned().learnedDefinitions());
         }
         if (definitions.isEmpty()) {
             source.sendSuccess(() -> Component.literal("  no spells configured for this variant")

@@ -48,6 +48,7 @@ import spellmob.data.SpellCasterRegistry;
 import spellmob.data.SpellCasterRules;
 import spellmob.goal.CastGoalSync;
 import spellmob.util.TargetResolver;
+import spellmob.util.Summons;
 
 /** All forge event hooks of the mod. */
 @EventBusSubscriber(modid = SpellMob.MOD_ID)
@@ -62,6 +63,9 @@ public final class CasterEvents {
             return;
         }
         if (event.getEntity() instanceof Mob mob) {
+            if (SpellCasterAttachments.peek(mob) instanceof SpellCaster caster) {
+                caster.onJoinLevel();
+            }
             // A mob that enters the level starts with vanilla goals only, so a type without rules
             // has none of ours to clean up: skip the goal list copy and the variant match entirely.
             // Learned pets have no rules either but still need their learned goals rebuilt.
@@ -77,14 +81,9 @@ public final class CasterEvents {
         if (event.getLevel().isClientSide()) {
             return;
         }
-        if (event.getEntity() instanceof Mob mob) {
-            ISpellCaster caster = SpellCasterAttachments.peek(mob);
-            if (caster != null) {
-                caster.cancel(CancelReason.UNLOADED);
-                // The bar is a player facing object: leaving it behind keeps a ghost bar on the
-                // screen of everyone who was standing next to the mob.
-                caster.removeBossBar();
-            }
+        if (event.getEntity() instanceof Mob mob
+                && SpellCasterAttachments.peek(mob) instanceof SpellCaster caster) {
+            caster.onLeaveLevel();
         }
     }
 
@@ -123,14 +122,12 @@ public final class CasterEvents {
         if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide()) {
             return;
         }
-        // Types without rules can never cast, so they never get a caster: this is what keeps a
-        // full world from paying for the attachment bookkeeping on every mob, every tick. Pets that
-        // learned a scroll keep their caster alive without rules.
+        // Learned pets keep their caster ticking even when their type has no rules.
         if (SpellCasterRegistry.get(mob.getType()) == null
                 && !mob.getTags().contains(SpellCaster.CASTER_TAG)) {
             return;
         }
-        ISpellCaster caster = SpellCasterAttachments.get(mob);
+        ISpellCaster caster = SpellCasterAttachments.peek(mob);
         if (caster != null) {
             caster.tick();
         }
@@ -148,6 +145,7 @@ public final class CasterEvents {
     public static void onServerTick(ServerTickEvent.Post event) {
         CastGoalSync.tick(event.getServer());
         ScrollRituals.tick(event.getServer());
+        GazeWatcher.tick(event.getServer());
         PetBehavior.tickAggressive(event.getServer(), event.getServer().overworld().getGameTime());
         PlayerCastingVisuals.tick(event.getServer());
     }
@@ -170,10 +168,15 @@ public final class CasterEvents {
         if (hurt.level().isClientSide()) {
             return;
         }
+        Entity attacker = event.getSource().getEntity();
+        if (!SpellMobConfig.summonFriendlyFire() && attacker != null
+                && attacker.getUUID().equals(Summons.summoner(hurt))) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.getAmount() > 0.0F) {
             interruptIfConfigured(hurt);
         }
-        Entity attacker = event.getSource().getEntity();
         trigger(hurt, SpellCasterData::onHurt, attacker instanceof LivingEntity living ? living : null);
         if (attacker instanceof Player player && hurt instanceof Mob mob) {
             engageAdaptive(mob, player);
@@ -210,7 +213,7 @@ public final class CasterEvents {
         }
         SpellCaster caster = adaptiveCaster(mob);
         if (caster != null) {
-            caster.recordPlayerSpell(player, spellId);
+            caster.learned().recordPlayerSpell(player, spellId);
         }
     }
 
@@ -220,7 +223,7 @@ public final class CasterEvents {
         }
         SpellCaster caster = adaptiveCaster(mob);
         if (caster != null) {
-            caster.engage(serverPlayer);
+            caster.learned().engage(serverPlayer);
         }
     }
 
@@ -283,6 +286,10 @@ public final class CasterEvents {
         if (entity.level().isClientSide() || event.getNewAboutToBeSetTarget() == null) {
             return;
         }
+        if (event.getNewAboutToBeSetTarget().getUUID().equals(Summons.summoner(entity))) {
+            event.setCanceled(true);
+            return;
+        }
         trigger(entity, SpellCasterData::onTarget, event.getNewAboutToBeSetTarget());
     }
 
@@ -304,6 +311,9 @@ public final class CasterEvents {
         }
 
         if (victim instanceof Mob mob) {
+            if (SpellCasterAttachments.peek(mob) instanceof SpellCaster caster) {
+                caster.removeCastBar();
+            }
             cast(mob, definition(mob, SpellCasterData::onDeath), killer, true);
         }
         if (killer instanceof Mob mob) {
@@ -331,7 +341,7 @@ public final class CasterEvents {
             }
             SpellCaster caster = adaptiveCaster(mob);
             if (caster != null) {
-                caster.markPlayerDefeated(player);
+                caster.learned().markPlayerDefeated(player);
             }
         }
     }
@@ -361,6 +371,7 @@ public final class CasterEvents {
             return;
         }
         Player killer = killerOf(event);
+        int looting = lootingLevel(killer);
         for (DropRule rule : dropRules) {
             if (mob.getRandom().nextDouble() >= rule.chance()) {
                 continue;
@@ -372,7 +383,7 @@ public final class CasterEvents {
                 if (!drop.rolls(mob.getRandom())) {
                     continue;
                 }
-                for (ItemStack stack : drop.createStacks(mob, killer, lootingLevel(killer))) {
+                for (ItemStack stack : drop.createStacks(mob, event.getSource(), killer, looting)) {
                     if (stack.isEmpty()) {
                         continue;
                     }
@@ -448,7 +459,7 @@ public final class CasterEvents {
     private static int effectiveIndex(Mob mob, SpellCasterRules rules) {
         ISpellCaster caster = SpellCasterAttachments.peek(mob);
         if (caster instanceof SpellCaster spellCaster) {
-            return spellCaster.effectiveVariantIndex();
+            return spellCaster.effectiveVariantIndex(rules);
         }
         return rules.effectiveIndex(mob, -1);
     }

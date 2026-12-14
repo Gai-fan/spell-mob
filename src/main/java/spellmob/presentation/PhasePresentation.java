@@ -22,6 +22,7 @@ import org.joml.Vector3f;
 import spellmob.config.SpellMobConfig;
 import spellmob.data.PhaseEffect;
 import spellmob.util.Logs;
+import spellmob.util.Summons;
 
 /**
  * Plays the visible part of a phase change: particles, camera shake, sound, titles, weather and
@@ -129,6 +130,7 @@ public final class PhasePresentation {
             for (String tag : summon.tags()) {
                 entity.addTag(tag);
             }
+            Summons.mark(entity, mob.getUUID());
             level.addFreshEntity(entity);
         }
     }

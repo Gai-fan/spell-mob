@@ -35,6 +35,11 @@ public interface ISpellCaster {
      */
     int castTicksRemaining();
 
+    /** @return the active cast's total duration in ticks, or 0 for an instant or inactive cast */
+    default int castDurationTicks() {
+        return 0;
+    }
+
     /**
      * @return the spell being cast, or null when nothing is being cast; used by the boss bar
      */

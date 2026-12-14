@@ -5,7 +5,6 @@ import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
 import io.redspace.ironsspellbooks.api.spells.SpellData;
 import io.redspace.ironsspellbooks.item.Scroll;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -148,16 +147,15 @@ public final class ScrollRituals {
 
     private static void begin(ServerLevel level, TamableAnimal pet, ItemEntity item, Pending data,
                               long now) {
-        SpellCaster caster = casterOf(pet);
-        if (caster == null) {
-            return;
-        }
         AbstractSpell spell = SpellRegistry.getSpell(data.spellId());
         if (spell == null || spell == SpellRegistry.none()) {
             return;
         }
+        if (!(SpellCasterAttachments.get(pet) instanceof SpellCaster caster)) {
+            return;
+        }
         ServerPlayer owner = ownerPlayer(pet);
-        long remaining = caster.scrollCooldownRemaining(now);
+        long remaining = caster.learned().scrollCooldownRemaining(now);
         if (remaining > 0L) {
             notify(owner, Component.translatable("spellmob.message.scroll_cooldown",
                     remaining / 1200L, (remaining / 20L) % 60L).withStyle(ChatFormatting.YELLOW));
@@ -169,17 +167,17 @@ public final class ScrollRituals {
                     .withStyle(ChatFormatting.RED));
             return;
         }
-        if (caster.learnedCount() >= SpellMobConfig.scrollMaxSpells()) {
+        if (caster.learned().learnedCount() >= SpellMobConfig.scrollMaxSpells()) {
             notify(owner, Component.translatable("spellmob.message.scroll_max")
                     .withStyle(ChatFormatting.RED));
             return;
         }
-        if (caster.learnedLevel(data.spellId()) >= data.level()) {
+        if (caster.learned().learnedLevel(data.spellId()) >= data.level()) {
             notify(owner, Component.translatable("spellmob.message.scroll_known",
                     spell.getDisplayName(null)).withStyle(ChatFormatting.GRAY));
             return;
         }
-        boolean upgrading = caster.learnedLevel(data.spellId()) > 0;
+        boolean upgrading = caster.learned().learnedLevel(data.spellId()) > 0;
         startRitual(level, pet, item, data.spellId(), data.level(), now, false, upgrading);
     }
 
@@ -238,8 +236,8 @@ public final class ScrollRituals {
             return;
         }
         boolean upgraded = ritual.upgraded();
-        caster.learnScrollSpell(ritual.spellId(), ritual.level());
-        caster.startScrollCooldown(level.getGameTime(), SpellMobConfig.scrollCooldownTicks());
+        caster.learned().learnScrollSpell(ritual.spellId(), ritual.level());
+        caster.learned().startScrollCooldown(level.getGameTime(), SpellMobConfig.scrollCooldownTicks());
         CastGoalSync.sync(pet);
         item.discard();
         level.playSound(null, pet.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.NEUTRAL,
@@ -256,9 +254,9 @@ public final class ScrollRituals {
             return null;
         }
         AABB area = item.getBoundingBox().inflate(PICKUP_RADIUS);
-        List<TamableAnimal> pets = new ArrayList<>(level.getEntitiesOfClass(TamableAnimal.class, area,
+        List<TamableAnimal> pets = level.getEntitiesOfClass(TamableAnimal.class, area,
                 pet -> pet.isAlive() && pet.isTame() && isLearner(pet)
-                        && (!SpellMobConfig.scrollRequireOwner() || pet.isOwnedBy(owner))));
+                        && (!SpellMobConfig.scrollRequireOwner() || pet.isOwnedBy(owner)));
         TamableAnimal best = null;
         double bestDistance = Double.MAX_VALUE;
         for (TamableAnimal pet : pets) {
@@ -285,7 +283,7 @@ public final class ScrollRituals {
             return rules.learner(rules.variantIndex(pet));
         }
         SpellCaster caster = casterOf(pet);
-        return rules.learner(caster == null ? rules.variantIndex(pet) : caster.effectiveVariantIndex());
+        return rules.learner(caster == null ? rules.variantIndex(pet) : caster.effectiveVariantIndex(rules));
     }
 
     @Nullable

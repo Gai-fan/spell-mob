@@ -1,14 +1,22 @@
 package spellmob.data;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Difficulty;
-
-import java.util.Set;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import spellmob.util.Logs;
 
 /**
  * Gates that look at the world the caster lives in: time of day, weather, moon phase, dimension,
- * difficulty and the age of the world.
+ * difficulty, the age of the world, and the biome and structures at the caster's position.
  *
  * <p>Every field is optional; {@code null} means "do not care". The time of day is read from the
  * world clock, so it never matches in dimensions without a sky (the Nether and the End), where day
@@ -21,12 +29,20 @@ import java.util.Set;
  *                   {@code twilightforest:twilight_forest} work
  * @param difficulty accepted difficulties, or null for any
  * @param minDay     minimum world age in days, 0 for any
+ * @param biomes     accepted biome ids, or null for any
+ * @param biomeTags  accepted biome tags, or null for any
+ * @param structures accepted structure ids, or null for any
  */
 public record WorldConditions(Set<TimeOfDay> time, Set<Weather> weather, Set<Integer> moonPhase,
-                              Set<ResourceLocation> dimensions, Set<Difficulty> difficulty, int minDay) {
+                              Set<ResourceLocation> dimensions, Set<Difficulty> difficulty, int minDay,
+                              Set<ResourceLocation> biomes, Set<ResourceLocation> biomeTags,
+                              Set<ResourceLocation> structures) {
 
     /** No world gate at all. */
-    public static final WorldConditions NONE = new WorldConditions(null, null, null, null, null, 0);
+    public static final WorldConditions NONE = new WorldConditions(null, null, null, null, null, 0,
+            null, null, null);
+
+    private static final Set<ResourceLocation> WARNED_UNKNOWN_STRUCTURES = ConcurrentHashMap.newKeySet();
 
     public WorldConditions {
         minDay = Math.max(0, minDay);
@@ -35,15 +51,19 @@ public record WorldConditions(Set<TimeOfDay> time, Set<Weather> weather, Set<Int
         moonPhase = moonPhase == null ? null : Set.copyOf(moonPhase);
         dimensions = dimensions == null ? null : Set.copyOf(dimensions);
         difficulty = difficulty == null ? null : Set.copyOf(difficulty);
+        biomes = biomes == null ? null : Set.copyOf(biomes);
+        biomeTags = biomeTags == null ? null : Set.copyOf(biomeTags);
+        structures = structures == null ? null : Set.copyOf(structures);
     }
 
     /**
      * Tests every configured gate against the world.
      *
      * @param level the level the caster is in
+     * @param pos the caster's block position
      * @return true when all gates pass
      */
-    public boolean test(ServerLevel level) {
+    public boolean test(ServerLevel level, BlockPos pos) {
         if (time != null) {
             if (!level.dimensionType().hasSkyLight()) {
                 return false;
@@ -64,7 +84,36 @@ public record WorldConditions(Set<TimeOfDay> time, Set<Weather> weather, Set<Int
         if (difficulty != null && !difficulty.contains(level.getLevelData().getDifficulty())) {
             return false;
         }
-        return minDay <= 0 || level.getDayTime() / 24000L >= minDay;
+        if (minDay > 0 && level.getDayTime() / 24000L < minDay) {
+            return false;
+        }
+        if (biomes != null || biomeTags != null) {
+            Holder<Biome> biome = level.getBiome(pos);
+            if (biomes != null && biome.unwrapKey().filter(key -> biomes.contains(key.location())).isEmpty()) {
+                return false;
+            }
+            if (biomeTags != null
+                    && biomeTags.stream().noneMatch(id -> biome.is(TagKey.create(Registries.BIOME, id)))) {
+                return false;
+            }
+        }
+        return structures == null || matchesStructure(level, pos);
+    }
+
+    private boolean matchesStructure(ServerLevel level, BlockPos pos) {
+        Registry<Structure> registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        boolean matches = false;
+        for (ResourceLocation id : structures) {
+            Structure structure = registry.getOptional(id).orElse(null);
+            if (structure == null) {
+                if (WARNED_UNKNOWN_STRUCTURES.add(id)) {
+                    Logs.warn("Unknown world.structure id '{}', skipping it", id);
+                }
+                continue;
+            }
+            matches = matches || level.structureManager().getStructureWithPieceAt(pos, structure).isValid();
+        }
+        return matches;
     }
 
     private static int moonPhase(ServerLevel level) {

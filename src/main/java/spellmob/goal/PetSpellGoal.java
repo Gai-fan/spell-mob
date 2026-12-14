@@ -15,11 +15,7 @@ import spellmob.data.SpellCastDefinition;
 /**
  * Goal of a tamed pet that learned scroll spells and uses {@code pets.spellSelection = smart}.
  *
- * <p>A pet owns one of these goals instead of one goal per learned spell. Every check interval the
- * goal asks its caster which learned spell fits the current target ({@link
- * SpellCaster#pickLearnedSpell(LivingEntity)}) and starts that one, which is what lets a pet switch
- * between melee ranged spells as the player or the target moves without rebuilding its goal
- * selector.</p>
+ * <p>One goal selects a learned spell for the current target at each check interval.</p>
  */
 public final class PetSpellGoal extends Goal {
 
@@ -75,7 +71,7 @@ public final class PetSpellGoal extends Goal {
         if (this.mob.distanceToSqr(target) > range * range) {
             return false;
         }
-        SpellCastDefinition picked = caster.pickLearnedSpell(target);
+        SpellCastDefinition picked = caster.learned().pickLearnedSpell(target, caster::cooldownTicks);
         if (picked == null) {
             return false;
         }

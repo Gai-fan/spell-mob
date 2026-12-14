@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import spellmob.capability.SpellCasterAttachments;
 import spellmob.config.SpellMobConfig;
 import spellmob.data.SpellCasterReloadListener;
+import spellmob.network.SpellMobNetwork;
 
 /**
  * Entry point of the mod.
@@ -27,7 +28,9 @@ public final class SpellMob {
 
     public SpellMob(IEventBus modEventBus, ModContainer modContainer) {
         SpellCasterAttachments.register(modEventBus);
+        modEventBus.addListener(SpellMobNetwork::register);
         modContainer.registerConfig(ModConfig.Type.COMMON, SpellMobConfig.SPEC, "spellmob-common.toml");
+        SpellMobConfig.initLegacyManaPercent();
         NeoForge.EVENT_BUS.addListener(SpellMob::onAddReloadListener);
         LOGGER.info("SpellMob is loading: data packs under data/<namespace>/spell_casters are parsed on /reload");
     }

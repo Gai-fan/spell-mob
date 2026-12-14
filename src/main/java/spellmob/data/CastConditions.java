@@ -3,6 +3,7 @@ package spellmob.data;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -18,12 +19,14 @@ import org.jetbrains.annotations.Nullable;
  * @param maxTargetDistance  maximum distance to the target, in blocks
  * @param world              gates that look at the level (time, weather, dimension ...)
  * @param self               gates that look at the caster (on fire, in water, frozen ...)
+ * @param targetIsPlayer     required player status of the target, or null for any
  */
 public record CastConditions(double healthBelow, double healthAbove, double minTargetDistance,
-                             double maxTargetDistance, WorldConditions world, SelfConditions self) {
+                             double maxTargetDistance, WorldConditions world, SelfConditions self,
+                             @Nullable Boolean targetIsPlayer) {
 
     public static final CastConditions NONE = new CastConditions(1.0D, 0.0D, 0.0D, Double.MAX_VALUE,
-            WorldConditions.NONE, SelfConditions.NONE);
+            WorldConditions.NONE, SelfConditions.NONE, null);
 
     public CastConditions {
         healthBelow = Math.max(0.0D, Math.min(1.0D, healthBelow));
@@ -45,7 +48,7 @@ public record CastConditions(double healthBelow, double healthAbove, double minT
      * @param target the resolved target, may be null for position spells
      * @return true when the cast may start
      */
-    public boolean test(Mob caster, LivingEntity target) {
+    public boolean test(Mob caster, @Nullable LivingEntity target) {
         float maxHealth = caster.getMaxHealth();
         float fraction = maxHealth <= 0.0F ? 0.0F : caster.getHealth() / maxHealth;
         if (fraction > healthBelow || fraction < healthAbove) {
@@ -54,7 +57,10 @@ public record CastConditions(double healthBelow, double healthAbove, double minT
         if (!self.test(caster)) {
             return false;
         }
-        if (caster.level() instanceof ServerLevel level && !world.test(level)) {
+        if (caster.level() instanceof ServerLevel level && !world.test(level, caster.blockPosition())) {
+            return false;
+        }
+        if (!matchesTargetType(target)) {
             return false;
         }
         if (target != null) {
@@ -62,6 +68,10 @@ public record CastConditions(double healthBelow, double healthAbove, double minT
             return distance >= minTargetDistance && distance <= maxTargetDistance;
         }
         return true;
+    }
+
+    private boolean matchesTargetType(@Nullable LivingEntity target) {
+        return targetIsPlayer == null || (target != null && (target instanceof Player) == targetIsPlayer);
     }
 
     /**
@@ -84,8 +94,11 @@ public record CastConditions(double healthBelow, double healthAbove, double minT
         if (selfFailure != null) {
             return selfFailure;
         }
-        if (caster.level() instanceof ServerLevel level && !world.test(level)) {
+        if (caster.level() instanceof ServerLevel level && !world.test(level, caster.blockPosition())) {
             return "world conditions not met";
+        }
+        if (!matchesTargetType(target)) {
+            return "target.isPlayer=" + targetIsPlayer + " not met";
         }
         if (target != null) {
             double distance = Math.sqrt(caster.distanceToSqr(target));

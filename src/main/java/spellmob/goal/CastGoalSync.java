@@ -1,11 +1,8 @@
 package spellmob.goal;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
-import java.util.WeakHashMap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -37,15 +34,6 @@ public final class CastGoalSync {
 
     private static volatile boolean resyncRequested;
 
-    /**
-     * Mobs whose vanilla attack goals this class removed. The caster owns the actual goal
-     * instances, but a data pack reload can delete the rules before the caster is looked up; the
-     * marker lets {@link #sync(Mob)} reach the restore path instead of returning early. Weak keys
-     * keep unloaded mobs collectable.
-     */
-    private static final Set<Mob> ATTACK_GOALS_REMOVED =
-            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-
     private CastGoalSync() {
     }
 
@@ -69,6 +57,9 @@ public final class CastGoalSync {
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getEntities().getAll()) {
                 if (entity instanceof Mob mob) {
+                    if (SpellCasterAttachments.peek(mob) instanceof SpellCaster caster) {
+                        caster.onRulesReload(SpellCasterRegistry.get(mob.getType()));
+                    }
                     sync(mob);
                     count++;
                 }
@@ -88,31 +79,25 @@ public final class CastGoalSync {
         }
         SpellCasterRules rules = SpellCasterRegistry.get(mob.getType());
         SpellCaster spellCaster = SpellCasterAttachments.peek(mob) instanceof SpellCaster caster ? caster : null;
-        // Pets that learned a scroll have no data pack rules, but their learned goals still have to
-        // be rebuilt, hence the tag check. Mobs without rules and without the tag never own a
-        // caster, so returning early keeps them allocation free -- unless this class already removed
-        // their vanilla attack goals and a reload deleted the rule that asked for it.
-        if (rules == null && !mob.getTags().contains(SpellCaster.CASTER_TAG)
-                && !ATTACK_GOALS_REMOVED.contains(mob)) {
+        boolean configured = rules != null || mob.getTags().contains(SpellCaster.CASTER_TAG);
+        if (!configured && spellCaster == null) {
             return;
+        }
+        // A configured mob needs phase and health-bar updates even before its first cast.
+        // Initialize it when installing the rules so the entity tick only reads attachments.
+        if (configured && spellCaster == null) {
+            spellCaster = SpellCasterAttachments.get(mob) instanceof SpellCaster caster ? caster : null;
         }
         int index = rules == null
                 ? -1
-                : (spellCaster == null ? rules.variantIndex(mob) : spellCaster.effectiveVariantIndex());
-        // The flag can change with the variant, so every sync either removes the vanilla attack
-        // goals or puts back the ones a previous sync removed. NeoForge attachments are lazy: a
-        // mob whose rules ask for the flag has no caster yet on the first sync, so create it here
-        // before removing anything (the removed goals are stored on that caster).
-        if (rules != null && rules.disableAttackGoals(index)) {
-            if (spellCaster == null) {
-                spellCaster = SpellCasterAttachments.get(mob) instanceof SpellCaster caster ? caster : null;
+                : (spellCaster == null ? rules.variantIndex(mob) : spellCaster.effectiveVariantIndex(rules));
+        // The flag can change with the variant, so each sync removes or restores the vanilla goals.
+        if (spellCaster != null) {
+            if (rules != null && rules.disableAttackGoals(index)) {
+                removeVanillaAttackGoals(mob, spellCaster);
+            } else {
+                spellCaster.restoreAttackGoals();
             }
-            if (spellCaster != null && removeVanillaAttackGoals(mob, spellCaster)) {
-                ATTACK_GOALS_REMOVED.add(mob);
-            }
-        } else if (spellCaster != null) {
-            ATTACK_GOALS_REMOVED.remove(mob);
-            spellCaster.restoreAttackGoals();
         }
         for (WrappedGoal wrapped : new ArrayList<>(mob.goalSelector.getAvailableGoals())) {
             if (wrapped.getGoal() instanceof CastSpellGoal goal && goal.mob() == mob) {
@@ -125,6 +110,9 @@ public final class CastGoalSync {
                 mob.goalSelector.removeGoal(goal);
             }
         }
+        if (!configured) {
+            return;
+        }
         SpellCasterData data = rules == null ? null : rules.resolve(index);
         // Learned spells live outside the data pack: they are rebuilt from the caster state on
         // every sync so a /reload or a variant change never wipes what a boss has learned. They
@@ -136,9 +124,9 @@ public final class CastGoalSync {
         }
         // A pet on "smart" spell selection owns a single PetSpellGoal that picks its spell from
         // the learned list on every activation; one goal per spell would freeze the choice.
-        boolean smartPet = spellCaster != null && spellCaster.usesSmartPetSelection();
+        boolean smartPet = spellCaster != null && spellCaster.learned().usesSmartPetSelection();
         if (spellCaster != null && !smartPet) {
-            goals.addAll(spellCaster.learnedDefinitions());
+            goals.addAll(spellCaster.learned().learnedDefinitions());
         }
         // Vanilla runs the first goal whose canUse() returns true in insertion order; priority
         // only decides whether a running goal may be replaced. Sorting by priority keeps the
@@ -200,19 +188,15 @@ public final class CastGoalSync {
      *
      * @param mob    the mob whose goals are trimmed
      * @param caster the caster that stores the removed goals
-     * @return true when at least one goal was removed by this call
      */
-    private static boolean removeVanillaAttackGoals(Mob mob, SpellCaster caster) {
-        boolean removed = false;
+    private static void removeVanillaAttackGoals(Mob mob, SpellCaster caster) {
         for (WrappedGoal wrapped : new ArrayList<>(mob.goalSelector.getAvailableGoals())) {
             Goal goal = wrapped.getGoal();
             if (isVanillaAttackGoal(goal)) {
                 mob.goalSelector.removeGoal(goal);
                 caster.rememberRemovedAttackGoal(wrapped.getPriority(), goal);
-                removed = true;
             }
         }
-        return removed;
     }
 
     private static boolean isVanillaAttackGoal(Goal goal) {

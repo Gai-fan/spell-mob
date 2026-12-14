@@ -131,6 +131,10 @@ public final class TargetResolver {
         if (target == mob || !target.isAlive() || target.isRemoved() || target.isSpectator()) {
             return false;
         }
+        if (target.getUUID().equals(Summons.summoner(mob))
+                || mob.getUUID().equals(Summons.summoner(target))) {
+            return false;
+        }
         double range = definition.effectiveRange();
         if (mob.distanceToSqr(target) > range * range) {
             return false;

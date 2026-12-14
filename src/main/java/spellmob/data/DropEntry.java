@@ -8,6 +8,7 @@ import java.util.Set;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -121,13 +122,14 @@ public record DropEntry(@Nullable ResourceLocation item, @Nullable ResourceLocat
      * Builds the stacks this entry contributes.
      *
      * @param mob          the dying mob
-     * @param killer       the player that killed it, or {@code null}
+     * @param source       the actual fatal damage source
+     * @param killer       the player credited for the kill, or {@code null}
      * @param lootingLevel the looting level of the kill
      * @return the stacks, possibly empty
      */
-    public List<ItemStack> createStacks(Mob mob, @Nullable Player killer, int lootingLevel) {
+    public List<ItemStack> createStacks(Mob mob, DamageSource source, @Nullable Player killer, int lootingLevel) {
         if (lootTable != null) {
-            return createLootTableStacks(mob, killer, lootingLevel);
+            return createLootTableStacks(mob, source, killer, lootingLevel);
         }
         if (item == null) {
             return List.of();
@@ -160,7 +162,8 @@ public record DropEntry(@Nullable ResourceLocation item, @Nullable ResourceLocat
         return stacks;
     }
 
-    private List<ItemStack> createLootTableStacks(Mob mob, @Nullable Player killer, int lootingLevel) {
+    private List<ItemStack> createLootTableStacks(Mob mob, DamageSource source, @Nullable Player killer,
+                                                  int lootingLevel) {
         if (!(mob.level() instanceof ServerLevel level)) {
             return List.of();
         }
@@ -174,7 +177,9 @@ public record DropEntry(@Nullable ResourceLocation item, @Nullable ResourceLocat
         LootParams params = new LootParams.Builder(level)
                 .withParameter(LootContextParams.THIS_ENTITY, mob)
                 .withParameter(LootContextParams.ORIGIN, mob.position())
-                .withOptionalParameter(LootContextParams.ATTACKING_ENTITY, killer)
+                .withParameter(LootContextParams.DAMAGE_SOURCE, source)
+                .withOptionalParameter(LootContextParams.ATTACKING_ENTITY, source.getEntity())
+                .withOptionalParameter(LootContextParams.DIRECT_ATTACKING_ENTITY, source.getDirectEntity())
                 .withOptionalParameter(LootContextParams.LAST_DAMAGE_PLAYER, killer)
                 .withLuck(lootingLevel)
                 .create(LootContextParamSets.ENTITY);
